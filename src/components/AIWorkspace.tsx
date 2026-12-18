@@ -1,0 +1,1163 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  Eye,
+  FileImage,
+  FileText,
+  Globe,
+  Loader2,
+  Mic,
+  MicOff,
+  Paperclip,
+  Plus,
+  ScanText,
+  Send,
+  SlidersHorizontal,
+  UserCheck,
+} from 'lucide-react';
+import {
+  addActivityLog,
+  addMessage,
+  addWorkflowStep,
+  createApproval,
+  createConversation,
+  createWorkflow,
+  extractDocumentServer,
+  fetchAuthenticatedBlobUrl,
+  formatTimestamp,
+  prepareImageServer,
+  resolveApproval,
+  resumeAgentServer,
+  runAgentServer,
+  saveExtractedInfo,
+  saveGeneratedFile,
+  saveInvoice,
+  saveStudent,
+  saveUploadedDocument,
+  updateConversation,
+  updateWorkflow,
+  uploadFilesToServer,
+  upsertBrowserSessionRecord,
+} from '../lib/flowDb';
+import {
+  DEFAULT_UNIVERSITY_STAGES,
+  type AgentApiResponse,
+  type ApprovalRecord,
+  type ConversationRecord,
+  type ExtractedInfoRecord,
+  type GeneratedFileRecord,
+  type MessageRecord,
+  type SecureCredentialRecord,
+  type StudentRecord,
+  type UploadedDocumentRecord,
+  type UserProfile,
+  type WorkflowRecord,
+} from '../types/flow';
+import { ApprovalCard } from './ApprovalCard';
+import { LiveBrowserPanel } from './LiveBrowserPanel';
+
+interface AIWorkspaceProps {
+  uid: string;
+  userProfile: UserProfile | null;
+  conversations: ConversationRecord[];
+  activeConversationId: string | null;
+  messages: MessageRecord[];
+  students: StudentRecord[];
+  activeStudentId: string | null;
+  workflows: WorkflowRecord[];
+  activeWorkflowId: string | null;
+  approvals: ApprovalRecord[];
+  uploadedDocs: UploadedDocumentRecord[];
+  extractedInfos: ExtractedInfoRecord[];
+  generatedFiles: GeneratedFileRecord[];
+  credentials: SecureCredentialRecord[];
+  cdpUrl?: string;
+  activeSessionId: string | null;
+  onSelectConversation: (convId: string) => void;
+  onNewTask: () => void;
+  onSelectStudent: (studentId: string | null) => void;
+  onSessionChange: (sessionId: string | null) => void;
+  onWorkflowSelect: (workflowId: string | null) => void;
+  onRefreshData: () => Promise<void>;
+  onPreviewFile: (file: { fileName: string; mimeType: string; downloadUrl: string; sizeBytes?: number }) => void;
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
+}
+
+const STARTER_PROMPTS = [
+  {
+    label: 'Admission Application (Sandbox)',
+    url: '/sandbox-portal',
+    text: 'Visit /sandbox-portal, locate the undergraduate admission portal, fill the application for John Okafor (DOB: 15/01/2005, Male, Email: john.okafor@example.com, Phone: 08031234567, State: Ebonyi, LGA: Abakaliki, Programme: Computer Science), and show me the completed application preview for approval before final submission.',
+  },
+  {
+    label: 'Missing Field Test (LGA Blank)',
+    url: '/sandbox-portal/admissions',
+    text: 'Complete the undergraduate application on /sandbox-portal/admissions for Grace Eze (DOB: 04/07/2006, Female, Email: grace.eze@example.com, Phone: 08095551234, State: Enugu, Programme: Software Engineering). Pause and ask me if any mandatory field is missing.',
+  },
+  {
+    label: 'School Fees Invoice PDF',
+    url: '/sandbox-portal/student-portal',
+    text: 'Log into the student portal at /sandbox-portal/student-portal using Application Reference MFU-2026-ADM-10042 and surname Okafor, generate the 2026/2027 School Fees invoice, download the official PDF, and attach it to this chat.',
+  },
+];
+
+export function AIWorkspace({
+  uid,
+  userProfile,
+  conversations,
+  activeConversationId,
+  messages,
+  students,
+  activeStudentId,
+  workflows,
+  activeWorkflowId,
+  approvals,
+  uploadedDocs,
+  extractedInfos,
+  generatedFiles,
+  credentials,
+  cdpUrl,
+  activeSessionId,
+  onSelectConversation,
+  onNewTask,
+  onSelectStudent,
+  onSessionChange,
+  onWorkflowSelect,
+  onRefreshData,
+  onPreviewFile,
+  onNotify,
+}: AIWorkspaceProps) {
+  const [promptInput, setPromptInput] = useState('');
+  const [targetUrlInput, setTargetUrlInput] = useState('/sandbox-portal');
+  const [isDragging, setIsDragging] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [browserExpanded, setBrowserExpanded] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'chat' | 'browser'>('chat');
+  const [stagedDocIds, setStagedDocIds] = useState<string[]>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const activeWorkflow = useMemo(
+    () => workflows.find((w) => w.id === activeWorkflowId) || null,
+    [workflows, activeWorkflowId]
+  );
+
+  const activeStudent = useMemo(
+    () => students.find((s) => s.id === activeStudentId) || null,
+    [students, activeStudentId]
+  );
+
+  const approvalMap = useMemo(() => {
+    const map = new Map<string, ApprovalRecord>();
+    for (const a of approvals) map.set(a.id, a);
+    return map;
+  }, [approvals]);
+
+  const fileLookup = useMemo(() => {
+    const map = new Map<string, { fileName: string; mimeType: string; downloadUrl: string; sizeBytes: number; badge: string }>();
+    for (const d of uploadedDocs) {
+      map.set(d.id, {
+        fileName: d.fileName,
+        mimeType: d.mimeType,
+        downloadUrl: d.downloadUrl,
+        sizeBytes: d.sizeBytes,
+        badge: d.variant === 'processed' ? 'Prepared' : 'Uploaded',
+      });
+    }
+    for (const g of generatedFiles) {
+      map.set(g.id, {
+        fileName: g.fileName,
+        mimeType: g.mimeType,
+        downloadUrl: g.downloadUrl,
+        sizeBytes: g.sizeBytes,
+        badge: g.category === 'invoice' ? 'Invoice PDF' : 'Downloaded',
+      });
+    }
+    return map;
+  }, [uploadedDocs, generatedFiles]);
+
+  const studentDocs = useMemo(() => {
+    if (activeStudentId) {
+      return uploadedDocs.filter((d) => d.studentId === activeStudentId || stagedDocIds.includes(d.id));
+    }
+    return uploadedDocs.filter((d) => stagedDocIds.includes(d.id));
+  }, [uploadedDocs, activeStudentId, stagedDocIds]);
+
+  const handleFilesSelected = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setUploading(true);
+    try {
+      const uploaded = await uploadFilesToServer(files);
+      const newIds: string[] = [];
+      for (const f of uploaded.files) {
+        const savedDoc = await saveUploadedDocument(uid, {
+          studentId: activeStudentId || undefined,
+          workflowId: activeWorkflowId || undefined,
+          fileName: f.fileName,
+          storedName: f.storedName,
+          mimeType: f.mimeType,
+          sizeBytes: f.sizeBytes,
+          documentType: f.mimeType.startsWith('image/') ? 'Image / Passport' : 'Document',
+          variant: 'original',
+          width: f.width,
+          height: f.height,
+          downloadUrl: f.downloadUrl,
+        });
+        newIds.push(savedDoc.id);
+
+        // Automatically run Gemini multimodal OCR on uploaded images & PDFs
+        if (f.mimeType.startsWith('image/') || f.mimeType === 'application/pdf') {
+          try {
+            const ocrRes = await extractDocumentServer({
+              storedName: f.storedName,
+              bucket: 'uploads',
+              mimeType: f.mimeType,
+              fileName: f.fileName,
+              existingStudent: activeStudent || undefined,
+            });
+            await saveExtractedInfo(uid, {
+              studentId: activeStudentId || undefined,
+              documentId: savedDoc.id,
+              workflowId: activeWorkflowId || undefined,
+              documentType: ocrRes.extracted.document_type,
+              confidence: ocrRes.extracted.confidence,
+              extractedData: ocrRes.extracted as unknown as Record<string, unknown>,
+              unclearFields: ocrRes.extracted.unclear_fields,
+              conflicts: ocrRes.extracted.conflicts,
+              verified: false,
+            });
+          } catch {
+            // keep upload even if OCR fails on an unsupported image
+          }
+        }
+      }
+      setStagedDocIds((prev) => Array.from(new Set([...prev, ...newIds])));
+      await onRefreshData();
+      onNotify(`Uploaded and analyzed ${files.length} document(s).`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'File upload failed.', 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handlePrepareImage = async (docItem: UploadedDocumentRecord) => {
+    setUploading(true);
+    try {
+      const processed = await prepareImageServer({
+        storedName: docItem.storedName,
+        originalFileName: docItem.fileName,
+        targetWidth: 300,
+        targetHeight: 300,
+        maxSizeKb: 50,
+        format: 'jpeg',
+      });
+      const saved = await saveUploadedDocument(uid, {
+        studentId: docItem.studentId || activeStudentId || undefined,
+        workflowId: activeWorkflowId || undefined,
+        fileName: processed.fileName,
+        storedName: processed.storedName,
+        mimeType: processed.mimeType,
+        sizeBytes: processed.sizeBytes,
+        documentType: 'Prepared Passport Photo',
+        variant: 'processed',
+        originalDocumentId: docItem.id,
+        width: processed.width,
+        height: processed.height,
+        downloadUrl: processed.downloadUrl,
+      });
+      setStagedDocIds((prev) => Array.from(new Set([...prev, saved.id])));
+      await onRefreshData();
+      onNotify(
+        `Prepared ${processed.fileName} (${processed.width}x${processed.height}px, ${Math.ceil(processed.sizeBytes / 1024)} KB). Original preserved.`,
+        'success'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Image preparation failed.', 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleToggleVoice = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      onNotify('Voice input is not supported by this browser.', 'error');
+      return;
+    }
+    const recognition = new SpeechRec() as {
+      lang: string;
+      interimResults: boolean;
+      onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+    };
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.onresult = (ev) => {
+      const transcript = ev.results[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setPromptInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  };
+
+  const persistAgentResult = async (
+    result: AgentApiResponse,
+    convId: string,
+    workflowId: string,
+    studentId?: string
+  ) => {
+    let resolvedStudentId = studentId;
+
+    // Auto-create or update isolated Student record when student details are extracted
+    const ext = result.extractedStudent || {};
+    const inferredFullName =
+      ext.fullName ||
+      [ext.surname, ext.firstName, ext.middleName].filter(Boolean).join(' ').trim();
+
+    if (inferredFullName || result.detectedApplicationRef) {
+      const existingStudent = students.find(
+        (s) =>
+          s.id === resolvedStudentId ||
+          (inferredFullName && s.fullName.toLowerCase() === inferredFullName.toLowerCase())
+      );
+      const savedStu = await saveStudent(
+        uid,
+        {
+          ...(existingStudent || {}),
+          ...ext,
+          fullName: existingStudent?.fullName || inferredFullName || 'Student Applicant',
+          applicationRef: result.detectedApplicationRef || ext.applicationRef || existingStudent?.applicationRef,
+          universityUrl: result.targetUrl || existingStudent?.universityUrl,
+          status: result.detectedInvoice
+            ? 'invoiced'
+            : result.detectedApplicationRef
+              ? 'submitted'
+              : existingStudent?.status || 'in_progress',
+        },
+        existingStudent?.id
+      );
+      resolvedStudentId = savedStu.id;
+      onSelectStudent(savedStu.id);
+    }
+
+    // Save any newly processed images (sharp-resized passports)
+    for (const img of result.processedImages || []) {
+      await saveUploadedDocument(uid, {
+        studentId: resolvedStudentId,
+        workflowId,
+        fileName: img.originalName,
+        storedName: img.storedName,
+        mimeType: img.mimeType,
+        sizeBytes: img.sizeBytes,
+        documentType: 'Prepared Passport Photo',
+        variant: 'processed',
+        originalDocumentId: img.originalDocumentId,
+        width: img.width,
+        height: img.height,
+        downloadUrl: img.downloadUrl,
+      });
+    }
+
+    // Save real downloaded files (PDF invoices, acknowledgement slips)
+    const deliveredFileIds: string[] = [];
+    for (const dl of result.downloadedFiles || []) {
+      const gen = await saveGeneratedFile(uid, {
+        studentId: resolvedStudentId,
+        workflowId,
+        fileName: dl.originalName,
+        storedName: dl.storedName,
+        mimeType: dl.mimeType,
+        sizeBytes: dl.sizeBytes,
+        sourceUrl: dl.sourceUrl,
+        category: dl.category || 'other',
+        downloadUrl: dl.downloadUrl,
+      });
+      deliveredFileIds.push(gen.id);
+
+      await addActivityLog(uid, {
+        workflowId,
+        studentId: resolvedStudentId,
+        website: dl.sourceUrl,
+        action: 'Downloaded Portal File',
+        result: `Saved ${dl.originalName} (${Math.ceil(dl.sizeBytes / 1024)} KB)`,
+        workflowStatus: result.workflowState,
+        downloadedFile: dl.originalName,
+      });
+    }
+
+    // Save verified invoice record if extracted + downloaded
+    if (result.detectedInvoice) {
+      await saveInvoice(uid, {
+        studentId: resolvedStudentId,
+        workflowId,
+        invoiceNumber: result.detectedInvoice.invoiceNumber,
+        feeType: result.detectedInvoice.feeType,
+        academicSession: result.detectedInvoice.academicSession,
+        amount: result.detectedInvoice.amount,
+        portalUrl: result.detectedInvoice.portalUrl,
+        status: 'generated',
+        fileId: deliveredFileIds[0],
+        downloadUrl: result.detectedInvoice.downloadUrl,
+      });
+    }
+
+    // Persist tool steps & audit logs
+    for (const step of result.toolTrace || []) {
+      await addWorkflowStep(uid, {
+        workflowId,
+        studentId: resolvedStudentId,
+        toolName: step.toolName,
+        summary: step.summary,
+        url: step.url,
+        status: step.status,
+      });
+    }
+
+    await addActivityLog(uid, {
+      workflowId,
+      studentId: resolvedStudentId,
+      website: result.targetUrl,
+      action: result.currentStage || result.workflowTitle,
+      result: result.reply.slice(0, 400),
+      approvalStatus: result.pendingApproval ? 'pending' : 'none',
+      workflowStatus: result.workflowState,
+    });
+
+    // Save browser session reference
+    if (result.sessionId) {
+      onSessionChange(result.sessionId);
+      await upsertBrowserSessionRecord(uid, result.sessionId, {
+        workflowId,
+        studentId: resolvedStudentId,
+        currentUrl: result.targetUrl,
+        pageTitle: result.workflowTitle,
+        status: result.pendingApproval ? 'paused' : 'active',
+      });
+    }
+
+    // Create interactive Approval record if FLOW paused for human decision
+    let createdApprovalId: string | undefined;
+    if (result.pendingApproval) {
+      const apr = await createApproval(uid, {
+        workflowId,
+        studentId: resolvedStudentId,
+        conversationId: convId,
+        approvalType: result.pendingApproval.approvalType,
+        title: result.pendingApproval.title,
+        description: result.pendingApproval.description,
+        previewSummary: result.pendingApproval.previewSummary,
+        screenshotUrl: result.pendingApproval.screenshotUrl,
+        options: result.pendingApproval.options,
+      });
+      createdApprovalId = apr.id;
+    }
+
+    // Update persistent workflow record
+    await updateWorkflow(workflowId, {
+      title: result.workflowTitle || activeWorkflow?.title || 'Administrative Workflow',
+      studentId: resolvedStudentId,
+      targetUrl: result.targetUrl || activeWorkflow?.targetUrl,
+      state: result.workflowState,
+      currentStage: result.currentStage,
+      missingFields: result.missingFields,
+      browserSessionId: result.sessionId || activeWorkflow?.browserSessionId,
+      applicationRef: result.detectedApplicationRef || activeWorkflow?.applicationRef,
+      confirmationMessage: result.detectedConfirmationMessage || activeWorkflow?.confirmationMessage,
+    });
+
+    // Save assistant message with plan steps, approval link, and real downloadable file attachments
+    await addMessage(uid, {
+      conversationId: convId,
+      workflowId,
+      role: 'assistant',
+      content: result.reply,
+      attachmentIds: deliveredFileIds.length > 0 ? deliveredFileIds : undefined,
+      approvalId: createdApprovalId,
+      planSteps: result.planSteps?.length ? result.planSteps : undefined,
+    });
+
+    await updateConversation(convId, {
+      title: result.workflowTitle || undefined,
+      studentId: resolvedStudentId,
+      activeWorkflowId: workflowId,
+      targetUrl: result.targetUrl || undefined,
+      lastMessagePreview: result.reply.slice(0, 140),
+    });
+
+    await onRefreshData();
+  };
+
+  const handleSendInstruction = async (overrideText?: string, overrideUrl?: string) => {
+    const text = (overrideText ?? promptInput).trim();
+    const url = (overrideUrl ?? targetUrlInput).trim();
+    if (!text || running) return;
+
+    setRunning(true);
+    setPromptInput('');
+
+    try {
+      // 1. Ensure conversation exists
+      let convId = activeConversationId;
+      if (!convId) {
+        const createdConv = await createConversation(uid, text.slice(0, 60), {
+          studentId: activeStudentId || undefined,
+          targetUrl: url || undefined,
+        });
+        convId = createdConv.id;
+        onSelectConversation(convId);
+      }
+
+      // 2. Ensure workflow exists (or continue existing active workflow)
+      let wfId = activeWorkflowId;
+      if (!wfId) {
+        const wf = await createWorkflow(uid, {
+          studentId: activeStudentId || undefined,
+          conversationId: convId,
+          title: text.slice(0, 72),
+          instruction: text,
+          targetUrl: url || undefined,
+          state: 'understanding_request',
+          currentStage: 'Understanding Request',
+          stages: DEFAULT_UNIVERSITY_STAGES,
+          completedStages: [],
+        });
+        wfId = wf.id;
+        onWorkflowSelect(wfId);
+      } else {
+        await updateWorkflow(wfId, { state: 'understanding_request', instruction: text });
+      }
+
+      // 3. Persist user message with staged uploaded attachments
+      await addMessage(uid, {
+        conversationId: convId,
+        workflowId: wfId,
+        role: 'user',
+        content: text,
+        attachmentIds: stagedDocIds.length > 0 ? stagedDocIds : undefined,
+      });
+      await updateConversation(convId, {
+        activeWorkflowId: wfId,
+        targetUrl: url || undefined,
+        lastMessagePreview: text.slice(0, 140),
+      });
+      await onRefreshData();
+
+      // 4. Gather isolated student documents & OCR data for this workflow
+      const relevantDocs = studentDocs.map((d) => ({
+        id: d.id,
+        fileName: d.fileName,
+        storedName: d.storedName,
+        bucket: d.variant === 'processed' ? ('processed' as const) : ('uploads' as const),
+        mimeType: d.mimeType,
+        documentType: d.documentType,
+        sizeBytes: d.sizeBytes,
+        width: d.width,
+        height: d.height,
+      }));
+      const relevantExtracted = extractedInfos
+        .filter((e) => relevantDocs.some((d) => d.id === e.documentId))
+        .map((e) => ({ fileName: e.documentType, data: e.extractedData || {} }));
+
+      // 5. Execute real Gemini + Playwright agent loop on backend
+      const result = await runAgentServer({
+        instruction: text,
+        targetUrl: url,
+        sessionId: activeSessionId || activeWorkflow?.browserSessionId,
+        workflowId: wfId,
+        student: activeStudent || undefined,
+        uploadedDocs: relevantDocs,
+        extractedInfo: relevantExtracted,
+        credentials: credentials.map((c) => ({
+          id: c.id,
+          label: c.label,
+          portalDomain: c.portalDomain,
+          username: c.username,
+          encryptedSecret: c.encryptedSecret,
+          iv: c.iv,
+          authTag: c.authTag,
+        })),
+        allowedDomains: userProfile?.allowedDomains || [],
+        autonomyMode: userProfile?.autonomyMode || 'balanced',
+        conversationHistory: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+      });
+
+      setStagedDocIds([]);
+      await persistAgentResult(result, convId, wfId, activeStudentId || undefined);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Agent execution error.';
+      onNotify(msg, 'error');
+      if (activeWorkflowId) {
+        await updateWorkflow(activeWorkflowId, { state: 'failed', lastError: msg }).catch(() => undefined);
+      }
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleApprovalDecision = async (approval: ApprovalRecord, decision: string, note?: string) => {
+    if (running) return;
+    setRunning(true);
+    try {
+      const isCancel = /^cancel$/i.test(decision.trim());
+      await resolveApproval(approval.id, decision, note, isCancel);
+
+      const convId = approval.conversationId || activeConversationId;
+      if (convId) {
+        await addMessage(uid, {
+          conversationId: convId,
+          workflowId: approval.workflowId,
+          role: 'user',
+          content: note ? `Approval decision: ${decision} — ${note}` : `Approval decision: ${decision}`,
+        });
+      }
+
+      const relevantDocs = studentDocs.map((d) => ({
+        id: d.id,
+        fileName: d.fileName,
+        storedName: d.storedName,
+        bucket: d.variant === 'processed' ? ('processed' as const) : ('uploads' as const),
+        mimeType: d.mimeType,
+        documentType: d.documentType,
+        sizeBytes: d.sizeBytes,
+        width: d.width,
+        height: d.height,
+      }));
+      const relevantExtracted = extractedInfos
+        .filter((e) => relevantDocs.some((d) => d.id === e.documentId))
+        .map((e) => ({ fileName: e.documentType, data: e.extractedData || {} }));
+
+      const result = await resumeAgentServer({
+        instruction: activeWorkflow?.instruction || `Resume workflow after ${decision}`,
+        decision,
+        note,
+        approvalType: approval.approvalType,
+        targetUrl: activeWorkflow?.targetUrl || targetUrlInput,
+        sessionId: activeSessionId || activeWorkflow?.browserSessionId,
+        workflowId: approval.workflowId,
+        student: activeStudent || undefined,
+        uploadedDocs: relevantDocs,
+        extractedInfo: relevantExtracted,
+        credentials: credentials.map((c) => ({
+          id: c.id,
+          label: c.label,
+          portalDomain: c.portalDomain,
+          username: c.username,
+          encryptedSecret: c.encryptedSecret,
+          iv: c.iv,
+          authTag: c.authTag,
+        })),
+        allowedDomains: userProfile?.allowedDomains || [],
+        autonomyMode: userProfile?.autonomyMode || 'balanced',
+        conversationHistory: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+      });
+
+      if (convId) {
+        await persistAgentResult(result, convId, approval.workflowId, approval.studentId || activeStudentId || undefined);
+      }
+      onNotify(`Workflow resumed (${decision}).`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to resume workflow.', 'error');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleDownloadDirect = async (downloadUrl: string, fileName: string) => {
+    try {
+      const url = await fetchAuthenticatedBlobUrl(downloadUrl, true);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      onNotify('Download failed.', 'error');
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Mobile Pane Toggle (Chat / Live Browser) */}
+      <div className="lg:hidden flex items-center justify-between px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1B33]">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setMobilePane('chat')}
+            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              mobilePane === 'chat'
+                ? 'bg-white dark:bg-[#0F1B33] text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            AI Command Centre
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('browser')}
+            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              mobilePane === 'browser'
+                ? 'bg-white dark:bg-[#0F1B33] text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Live Browser {activeSessionId ? '(Active)' : ''}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split Workspace */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* Left / Center Conversational Command Centre */}
+        <div
+          className={`${
+            browserExpanded ? 'hidden' : mobilePane === 'browser' ? 'hidden lg:flex' : 'flex'
+          } flex-col flex-1 min-w-0 min-h-0 bg-slate-50 dark:bg-[#091122]`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            if (e.dataTransfer.files?.length) {
+              void handleFilesSelected(e.dataTransfer.files);
+            }
+          }}
+        >
+          {/* Context Strip: Conversation Switcher + Student Isolation Selector */}
+          <div className="px-4 py-2.5 bg-white dark:bg-[#0F1B33] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <select
+                aria-label="Conversation History"
+                value={activeConversationId || ''}
+                onChange={(e) => {
+                  if (e.target.value) onSelectConversation(e.target.value);
+                }}
+                className="text-xs font-medium bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-100 max-w-[230px] truncate"
+              >
+                <option value="">Current Workspace Thread</option>
+                {conversations.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={onNewTask}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New Task
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+              <select
+                aria-label="Isolated Student Context"
+                value={activeStudentId || ''}
+                onChange={(e) => onSelectStudent(e.target.value || null)}
+                className="text-xs bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-100 max-w-[200px]"
+              >
+                <option value="">Auto-detect Student from Chat</option>
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.fullName} {s.programme ? `(${s.programme})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Drag Overlay */}
+          {isDragging && (
+            <div className="mx-4 mt-3 p-4 rounded-xl border-2 border-dashed border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 text-center text-xs font-medium text-blue-800 dark:text-blue-200">
+              Drop student passport photographs, O'Level results, JAMB slips, or PDFs to upload and extract automatically.
+            </div>
+          )}
+
+          {/* Conversation Transcript */}
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
+            {messages.length === 0 ? (
+              <div className="max-w-2xl mx-auto py-8 space-y-6">
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+                    FLOW Command Centre · Gemini 4 Reasoning + Live Playwright Browser
+                  </p>
+                  <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    Assign an administrative task in plain language
+                  </h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Supply student details, upload passport photos or O'Level results, and enter any university portal URL. FLOW plans the task, inspects the live page, extracts documents, fills forms, pauses for approval, and returns verified PDFs.
+                  </p>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-3">
+                  {STARTER_PROMPTS.map((starter) => (
+                    <button
+                      key={starter.label}
+                      type="button"
+                      onClick={() => {
+                        setTargetUrlInput(starter.url);
+                        setPromptInput(starter.text);
+                      }}
+                      className="text-left p-4 rounded-xl bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 transition-colors space-y-1.5"
+                    >
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{starter.label}</div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-3 leading-relaxed">
+                        {starter.text}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="max-w-3xl mx-auto space-y-4">
+                {messages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  const approval = msg.approvalId ? approvalMap.get(msg.approvalId) : undefined;
+                  const attachments = (msg.attachmentIds || [])
+                    .map((id) => ({ id, meta: fileLookup.get(id) }))
+                    .filter((x) => Boolean(x.meta));
+
+                  return (
+                    <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className={`max-w-[92%] sm:max-w-[85%] rounded-xl px-4 py-3.5 text-sm leading-relaxed ${
+                          isUser
+                            ? 'bg-blue-700 text-white'
+                            : 'bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-4 text-[11px] mb-1.5 opacity-75">
+                          <span className="font-medium">{isUser ? 'Administrator' : 'FLOW Assistant'}</span>
+                          <span className="font-mono tabular-nums">{formatTimestamp(msg.createdAt)}</span>
+                        </div>
+
+                        <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+
+                        {/* Structured Execution Plan */}
+                        {!isUser && msg.planSteps && msg.planSteps.length > 0 && (
+                          <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              Execution Plan
+                            </div>
+                            <ol className="space-y-1">
+                              {msg.planSteps.map((step, idx) => (
+                                <li key={`${step}_${idx}`} className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
+                                  <span>{step}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
+
+                        {/* Real File Attachments (Uploaded & Downloaded PDFs) */}
+                        {attachments.length > 0 && (
+                          <div className="mt-3 space-y-2">
+                            {attachments.map(({ id, meta }) => (
+                              <div
+                                key={id}
+                                className={`flex items-center justify-between gap-3 px-3 py-2 rounded-lg border text-xs ${
+                                  isUser
+                                    ? 'bg-blue-800/60 border-blue-500/40 text-white'
+                                    : 'bg-slate-50 dark:bg-[#0B1529] border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {meta!.mimeType.startsWith('image/') ? (
+                                    <FileImage className="w-4 h-4 shrink-0" />
+                                  ) : (
+                                    <FileText className="w-4 h-4 shrink-0" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="font-medium truncate">{meta!.fileName}</div>
+                                    <div className="text-[11px] opacity-75 font-mono">
+                                      {meta!.badge} · {Math.ceil(meta!.sizeBytes / 1024)} KB
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewFile(meta!)}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium whitespace-nowrap ${
+                                      isUser
+                                        ? 'bg-white/15 hover:bg-white/25 text-white'
+                                        : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                    }`}
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    Preview
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDownloadDirect(meta!.downloadUrl, meta!.fileName)}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium whitespace-nowrap ${
+                                      isUser
+                                        ? 'bg-white text-blue-800 hover:bg-blue-50'
+                                        : 'bg-blue-700 text-white hover:bg-blue-800'
+                                    }`}
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    Download
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Interactive Human Approval Card */}
+                        {approval && (
+                          <ApprovalCard
+                            approval={approval}
+                            busy={running}
+                            onDecide={(apr, dec, note) => void handleApprovalDecision(apr, dec, note)}
+                            onPreviewScreenshot={(url, title) =>
+                              onPreviewFile({ fileName: title, mimeType: 'image/png', downloadUrl: url })
+                            }
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {running && (
+                  <div className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300 px-3 py-2 bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl w-fit">
+                    <Loader2 className="w-4 h-4 text-blue-700 dark:text-blue-400 animate-spin" />
+                    <span>FLOW is planning and operating the live browser session...</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Attached Student Documents Bar (with one-click Passport Resize & OCR Review) */}
+          {studentDocs.length > 0 && (
+            <div className="px-4 py-2 bg-white dark:bg-[#0F1B33] border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
+              <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Active Documents:</span>
+              {studentDocs.slice(0, 6).map((docItem) => {
+                const ocr = extractedInfos.find((e) => e.documentId === docItem.id);
+                return (
+                  <div
+                    key={docItem.id}
+                    className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 text-xs shrink-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onPreviewFile(docItem)}
+                      className="font-medium text-slate-800 dark:text-slate-100 hover:text-blue-700 max-w-[140px] truncate"
+                    >
+                      {docItem.fileName}
+                    </button>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      {docItem.width && docItem.height ? `${docItem.width}x${docItem.height} · ` : ''}
+                      {Math.ceil(docItem.sizeBytes / 1024)}KB
+                    </span>
+                    {ocr && (
+                      <span className="inline-flex items-center gap-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+                        <ScanText className="w-3 h-3" />
+                        OCR
+                      </span>
+                    )}
+                    {docItem.mimeType.startsWith('image/') && docItem.variant === 'original' && (
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => void handlePrepareImage(docItem)}
+                        title="Resize & compress to 300x300px <= 50KB while keeping original"
+                        className="inline-flex items-center gap-1 text-[11px] text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+                      >
+                        <SlidersHorizontal className="w-3 h-3" />
+                        Prepare 300px
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Command Centre Composer */}
+          <div className="p-3 sm:p-4 bg-white dark:bg-[#0F1B33] border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            {/* Dedicated Website URL Bar */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={targetUrlInput}
+                  onChange={(e) => setTargetUrlInput(e.target.value)}
+                  placeholder="Target university website or portal URL (e.g. https://... or /sandbox-portal)"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setTargetUrlInput('/sandbox-portal')}
+                className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                Use Sandbox URL
+              </button>
+            </div>
+
+            {/* Chat Textarea + Upload + Voice + Send */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSendInstruction();
+              }}
+              className="flex items-end gap-2"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".jpg,.jpeg,.png,.webp,.pdf,.docx"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    void handleFilesSelected(e.target.files);
+                    e.target.value = '';
+                  }
+                }}
+              />
+
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                title="Upload passport photo, O'Level result, or PDF"
+                className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 disabled:opacity-50"
+              >
+                {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleVoice}
+                title={listening ? 'Stop voice input' : 'Voice instruction'}
+                className={`p-2.5 rounded-lg border transition-colors shrink-0 ${
+                  listening
+                    ? 'border-red-500 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+
+              <textarea
+                rows={2}
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSendInstruction();
+                  }
+                }}
+                placeholder="Instruct FLOW naturally with student details, portal actions, or say 'Continue John's application'..."
+                className="flex-1 resize-none px-3.5 py-2 text-sm bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+
+              <button
+                type="submit"
+                disabled={running || !promptInput.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                Run
+              </button>
+            </form>
+          </div>
+        </div>
+
+        {/* Right / Expandable Live Playwright Browser Panel */}
+        <div
+          className={`${
+            browserExpanded
+              ? 'flex-1 w-full'
+              : mobilePane === 'browser'
+                ? 'flex-1 w-full lg:w-[46%] lg:max-w-[640px]'
+                : 'hidden lg:block lg:w-[46%] lg:max-w-[640px]'
+          } h-full min-h-0 shrink-0`}
+        >
+          <LiveBrowserPanel
+            sessionId={activeSessionId}
+            activeWorkflow={activeWorkflow}
+            onSessionStarted={(sid, url, title) => {
+              onSessionChange(sid);
+              void upsertBrowserSessionRecord(
+                uid,
+                sid,
+                {
+                  workflowId: activeWorkflowId || undefined,
+                  studentId: activeStudentId || undefined,
+                  currentUrl: url,
+                  pageTitle: title,
+                  status: 'active',
+                },
+                true
+              );
+            }}
+            onSessionStopped={() => {
+              if (activeSessionId) {
+                void upsertBrowserSessionRecord(uid, activeSessionId, { status: 'closed' });
+              }
+              onSessionChange(null);
+            }}
+            onDownloadDetected={async (dl) => {
+              await saveGeneratedFile(uid, {
+                studentId: activeStudentId || undefined,
+                workflowId: activeWorkflowId || undefined,
+                fileName: dl.fileName,
+                storedName: dl.storedName,
+                mimeType: dl.mimeType,
+                sizeBytes: dl.sizeBytes,
+                sourceUrl: dl.sourceUrl,
+                category: dl.fileName.toLowerCase().includes('invoice') ? 'invoice' : 'other',
+                downloadUrl: dl.downloadUrl,
+              });
+              await onRefreshData();
+              onNotify(`Downloaded ${dl.fileName} and saved to Documents.`, 'success');
+            }}
+            onNotify={onNotify}
+            allowedDomains={userProfile?.allowedDomains}
+            cdpUrl={cdpUrl}
+            expanded={browserExpanded}
+            onToggleExpand={() => setBrowserExpanded((v) => !v)}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

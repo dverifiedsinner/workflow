@@ -1,0 +1,385 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated FLOW administrator profile and workspace preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "organization": { "type": "string", "maxLength": 200 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "autonomyMode": { "type": "string", "enum": ["balanced", "supervised", "strict"] },
+        "allowedDomains": { "type": "array", "description": "Up to 30 authorized university domains." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "theme", "autonomyMode", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Isolated student administrative profile owned by an administrator.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "surname": { "type": "string", "maxLength": 80 },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "middleName": { "type": "string", "maxLength": 80 },
+        "dob": { "type": "string", "maxLength": 40 },
+        "gender": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "stateOfOrigin": { "type": "string", "maxLength": 80 },
+        "lga": { "type": "string", "maxLength": 120 },
+        "programme": { "type": "string", "maxLength": 160 },
+        "jambRegNo": { "type": "string", "maxLength": 64 },
+        "examNumber": { "type": "string", "maxLength": 64 },
+        "examYear": { "type": "string", "maxLength": 16 },
+        "universityUrl": { "type": "string", "maxLength": 500 },
+        "applicationRef": { "type": "string", "maxLength": 120 },
+        "portalUsername": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["draft", "in_progress", "submitted", "invoiced", "verified"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fullName", "status", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Conversational workspace thread tied to an administrator and optional student/workflow.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "activeWorkflowId": { "type": "string", "maxLength": 128 },
+        "targetUrl": { "type": "string", "maxLength": 500 },
+        "lastMessagePreview": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Single conversational turn with optional attachments, structured plan, or approval link.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant", "system"] },
+        "content": { "type": "string", "maxLength": 12000 },
+        "attachmentIds": { "type": "array", "description": "Up to 20 linked document or generated file IDs." },
+        "approvalId": { "type": "string", "maxLength": 128 },
+        "planSteps": { "type": "array", "description": "Up to 20 structured task plan items." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "conversationId", "role", "content", "createdAt"]
+    },
+    "Workflow": {
+      "title": "Workflow",
+      "description": "Persistent administrative workflow tracking state, stages, approvals, and verification references.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "instruction": { "type": "string", "maxLength": 4000 },
+        "targetUrl": { "type": "string", "maxLength": 500 },
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "understanding_request",
+            "planning",
+            "collecting_information",
+            "extracting_documents",
+            "opening_website",
+            "navigating",
+            "authentication_required",
+            "filling_form",
+            "validating_information",
+            "awaiting_user_input",
+            "awaiting_approval",
+            "submitting",
+            "verifying_submission",
+            "generating_invoice",
+            "downloading_file",
+            "completed",
+            "failed",
+            "paused",
+            "cancelled"
+          ]
+        },
+        "currentStage": { "type": "string", "maxLength": 120 },
+        "stages": { "type": "array", "description": "Up to 20 ordered workflow stage definitions." },
+        "completedStages": { "type": "array", "description": "Up to 20 completed stage identifiers." },
+        "missingFields": { "type": "array", "description": "Up to 20 unresolved mandatory fields." },
+        "browserSessionId": { "type": "string", "maxLength": 128 },
+        "applicationRef": { "type": "string", "maxLength": 120 },
+        "confirmationMessage": { "type": "string", "maxLength": 1000 },
+        "lastError": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "state", "createdAt", "updatedAt"]
+    },
+    "WorkflowStep": {
+      "title": "WorkflowStep",
+      "description": "Individual audited action or tool step executed inside a workflow.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "toolName": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "url": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["running", "succeeded", "paused", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workflowId", "toolName", "summary", "status", "createdAt"]
+    },
+    "BrowserSession": {
+      "title": "BrowserSession",
+      "description": "Metadata and status for an isolated Playwright browser context.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "currentUrl": { "type": "string", "maxLength": 1000 },
+        "pageTitle": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["active", "paused", "manual", "closed", "error"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "status", "createdAt", "updatedAt"]
+    },
+    "UploadedDocument": {
+      "title": "UploadedDocument",
+      "description": "Original or prepared student document metadata stored outside Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 260 },
+        "storedName": { "type": "string", "maxLength": 260 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "documentType": { "type": "string", "maxLength": 80 },
+        "variant": { "type": "string", "enum": ["original", "processed"] },
+        "originalDocumentId": { "type": "string", "maxLength": 128 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "downloadUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fileName", "storedName", "mimeType", "sizeBytes", "variant", "downloadUrl", "createdAt"]
+    },
+    "ExtractedInformation": {
+      "title": "ExtractedInformation",
+      "description": "Structured multimodal OCR output extracted from an uploaded student document.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "documentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "documentType": { "type": "string", "maxLength": 80 },
+        "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+        "extractedData": { "type": "object", "description": "Structured key-value OCR fields." },
+        "unclearFields": { "type": "array", "description": "Up to 20 unclear fields flagged by OCR." },
+        "conflicts": { "type": "array", "description": "Up to 20 conflicting fields detected against chat/profile." },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "documentId", "documentType", "confidence", "verified", "createdAt", "updatedAt"]
+    },
+    "GeneratedFile": {
+      "title": "GeneratedFile",
+      "description": "Actual file downloaded by Playwright from an external portal or generated report.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 260 },
+        "storedName": { "type": "string", "maxLength": 260 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "sourceUrl": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "enum": ["invoice", "receipt", "application_preview", "admission_letter", "other"] },
+        "downloadUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fileName", "storedName", "mimeType", "sizeBytes", "category", "downloadUrl", "createdAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Verified fee invoice retrieved from a university portal.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 120 },
+        "feeType": { "type": "string", "maxLength": 120 },
+        "academicSession": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "string", "maxLength": 64 },
+        "portalUrl": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["generated", "verified", "paid"] },
+        "fileId": { "type": "string", "maxLength": 128 },
+        "downloadUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "invoiceNumber", "feeType", "status", "downloadUrl", "createdAt"]
+    },
+    "Approval": {
+      "title": "Approval",
+      "description": "Interactive human-in-the-loop approval checkpoint inside a workflow.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "approvalType": { "type": "string", "enum": ["missing_info", "conflict", "application_ready", "next_stage", "auth_or_captcha", "payment_gate"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "previewSummary": { "type": "object", "description": "Structured application or conflict summary." },
+        "screenshotUrl": { "type": "string", "maxLength": 500 },
+        "options": { "type": "array", "description": "Up to 6 clickable decision labels." },
+        "status": { "type": "string", "enum": ["pending", "resolved", "cancelled"] },
+        "decision": { "type": "string", "maxLength": 120 },
+        "decisionNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workflowId", "approvalType", "title", "description", "status", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable operational audit record stripped of passwords and secrets.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "website": { "type": "string", "maxLength": 500 },
+        "action": { "type": "string", "maxLength": 200 },
+        "result": { "type": "string", "maxLength": 1000 },
+        "approvalStatus": { "type": "string", "maxLength": 64 },
+        "workflowStatus": { "type": "string", "maxLength": 64 },
+        "errorDetails": { "type": "string", "maxLength": 1000 },
+        "downloadedFile": { "type": "string", "maxLength": 260 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "action", "result", "workflowStatus", "createdAt"]
+    },
+    "Integration": {
+      "title": "Integration",
+      "description": "Configured external browser CDP endpoint or institutional portal connector.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["remote_cdp", "university_portal", "webhook", "storage"] },
+        "endpointUrl": { "type": "string", "maxLength": 500 },
+        "enabled": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "type", "endpointUrl", "enabled", "createdAt", "updatedAt"]
+    },
+    "SecureCredential": {
+      "title": "SecureCredential",
+      "description": "AES-256-GCM encrypted student/portal login reference (no plaintext secrets).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 160 },
+        "portalDomain": { "type": "string", "maxLength": 255 },
+        "username": { "type": "string", "maxLength": 200 },
+        "encryptedSecret": { "type": "string", "maxLength": 2000 },
+        "iv": { "type": "string", "maxLength": 128 },
+        "authTag": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "label", "portalDomain", "username", "encryptedSecret", "iv", "authTag", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Administrator profiles and workspace settings (owner-only)."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Isolated student records owned by the authenticated administrator."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "AI command centre conversation threads."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Individual messages, plans, and attachments inside conversations."
+    },
+    "/workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/Workflow" },
+      "description": "Persistent workflow state machines and checkpoints."
+    },
+    "/workflow_steps/{stepId}": {
+      "schema": { "$ref": "#/entities/WorkflowStep" },
+      "description": "Tool execution steps inside each workflow."
+    },
+    "/browser_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/BrowserSession" },
+      "description": "Active and historical Playwright browser sessions."
+    },
+    "/uploaded_documents/{documentId}": {
+      "schema": { "$ref": "#/entities/UploadedDocument" },
+      "description": "Uploaded originals and processed passport/document images."
+    },
+    "/extracted_information/{extractionId}": {
+      "schema": { "$ref": "#/entities/ExtractedInformation" },
+      "description": "Structured Gemini multimodal OCR extraction results."
+    },
+    "/generated_files/{fileId}": {
+      "schema": { "$ref": "#/entities/GeneratedFile" },
+      "description": "Actual files downloaded by browser automation."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Verified fee invoices retrieved from student portals."
+    },
+    "/approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/Approval" },
+      "description": "Human-in-the-loop approval checkpoints."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable administrative audit logs stripped of secrets."
+    },
+    "/integrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/Integration" },
+      "description": "Remote browser CDP and university portal connectors."
+    },
+    "/secure_credentials/{credentialId}": {
+      "schema": { "$ref": "#/entities/SecureCredential" },
+      "description": "AES-256-GCM encrypted portal credentials."
+    }
+  }
+}

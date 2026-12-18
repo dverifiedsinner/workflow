@@ -1,0 +1,793 @@
+﻿FLOW — MASTER PRODUCT REQUIREMENTS DOCUMENT (PRD) AND FULL-STACK DEVELOPMENT PROMPT
+1. PROJECT OVERVIEW
+Product Name: FLOW
+Product Category: AI-Powered Browser Automation and Administrative Workflow Management Platform.
+Tagline: “Your Intelligent Administrative Assistant.”
+Build a production-oriented, full-stack web application called FLOW.
+FLOW is an intelligent AI-powered administrative assistant designed primarily for university ICT centres, admission offices, student registration departments, cybercafés and educational administrative professionals.
+The platform automates repetitive administrative activities by combining AI reasoning, browser automation, computer interaction, document intelligence, image processing, form filling and workflow orchestration.
+The primary objective is to allow an administrator to communicate with an AI agent through a conversational interface, provide student information and website URLs, and instruct the AI to complete administrative tasks on external websites.
+The AI should be capable of navigating university websites, accessing authorized student portals, identifying application forms, extracting information from uploaded documents, completing forms, uploading images, generating invoices, downloading documents and returning completed files directly to the user.
+The user should not need to manually configure every website or application form.
+The AI should understand instructions naturally and determine the necessary steps to complete the assigned task.
+IMPORTANT:
+Build a real functional application, not a static prototype.
+Use Google Gemini as the central AI intelligence layer. Integrate actual browser automation and computer-use capabilities through a dedicated backend execution service.
+Do not pretend Gemini alone can operate a browser without a connected execution mechanism.
+________________
+
+
+2. PRODUCT VISION
+FLOW should function like an intelligent university ICT staff member working alongside the administrator.
+The administrator should be able to say:
+“Visit this university website, locate the undergraduate application portal, complete the application using the student’s information I have supplied, upload the passport photograph and O’Level result, then show me the completed application for approval.”
+FLOW should understand the request, develop a plan, operate the browser, process documents, fill the form and communicate with the administrator whenever clarification is necessary.
+Another example:
+“Log into this student’s portal and generate the school fees invoice.”
+FLOW should navigate to the student portal, enter the supplied credentials securely, locate the correct student record, identify the school fees section, generate the invoice, download the actual invoice and return the PDF in the chat.
+The platform must support different university websites and administrative processes without requiring hardcoded workflows for every institution.
+________________
+
+
+3. TARGET USERS
+Primary users:
+* University ICT personnel.
+* Admission processing officers.
+* Student affairs administrators.
+* University registration officers.
+* Educational consultants.
+* Cybercafé operators.
+* Student application processing agents.
+* Independent educational service providers.
+Secondary users:
+* Schools.
+* Colleges.
+* Polytechnics.
+* Colleges of education.
+* Professional educational agencies.
+________________
+
+
+4. CORE PRODUCT MODULES
+Build the following modules.
+MODULE A: AI COMMAND CENTRE
+This is the heart of FLOW.
+Create a conversational AI workspace similar to a modern AI assistant interface.
+The interface should include:
+1. Chat input.
+2. Website URL input.
+3. Image upload.
+4. PDF upload.
+5. Multiple document upload.
+6. Drag-and-drop file support.
+7. Voice input where supported.
+8. Conversation history.
+9. Active task indicator.
+10. Browser execution status.
+11. Interactive approval buttons.
+12. Downloadable file attachments.
+The administrator should be able to provide all instructions and student information directly in the conversation.
+Example:
+“Process this student’s admission application.
+Name: John Okafor.
+Date of Birth: 15/01/2005.
+Gender: Male.
+State: Ebonyi.
+LGA: Abakaliki.
+Programme: Computer Science.
+Website: [UNIVERSITY URL]
+I have uploaded the student’s passport and O’Level result.”
+Gemini should interpret the instruction and construct a structured execution plan.
+The system must maintain context across messages within the active workflow.
+Do not force the user to complete a separate data-entry form before the AI can understand a task.
+MODULE B: GEMINI AI REASONING ENGINE
+Integrate the Gemini API using secure server-side API calls.
+Use the most appropriate currently supported Gemini model for:
+* Natural language understanding.
+* Multimodal image understanding.
+* Document analysis.
+* Task planning.
+* Information extraction.
+* Form field mapping.
+* Workflow decisions.
+* Missing information detection.
+* Error interpretation.
+The AI must be able to convert natural language requests into structured actions.
+Example:
+User instruction:
+“Generate a school fees invoice for this student.”
+The AI should generate an execution plan:
+1. Identify student.
+2. Identify university portal.
+3. Establish authorized browser session.
+4. Navigate to student portal.
+5. Access payment section.
+6. Select school fees.
+7. Verify academic session.
+8. Generate invoice.
+9. Download invoice.
+10. Return invoice to chat.
+The AI should not directly execute arbitrary unvalidated commands.
+Use a controlled tool-execution architecture with defined action schemas, validation, authorization and audit logging.
+MODULE C: AUTONOMOUS BROWSER AUTOMATION
+This is one of the most important components of FLOW.
+Implement a dedicated browser automation backend using Playwright or another suitable browser-control technology.
+The backend should support:
+* Opening external websites.
+* Navigating links.
+* Clicking buttons.
+* Typing into form fields.
+* Selecting dropdown options.
+* Handling checkboxes and radio buttons.
+* Switching tabs.
+* Navigating multi-page forms.
+* Uploading files.
+* Downloading files.
+* Handling browser dialogs.
+* Capturing screenshots.
+* Detecting page changes.
+* Reading visible page content.
+* Handling redirects.
+* Detecting session expiration.
+* Returning browser execution results to Gemini.
+The AI should be able to inspect a website and determine the next action dynamically.
+Do not depend exclusively on fixed CSS selectors or hardcoded website structures.
+Use a combination of:
+* DOM inspection.
+* Accessibility trees.
+* Visible text.
+* Element attributes.
+* Screenshots.
+* Computer-use interaction where needed.
+Allow the agent to adapt to different website layouts.
+The browser automation backend should communicate with the Gemini agent through controlled tools.
+Create tool functions such as:
+* open_website
+* inspect_page
+* click_element
+* type_text
+* select_option
+* upload_document
+* capture_screenshot
+* switch_browser_tab
+* download_file
+* navigate_back
+* navigate_forward
+* get_current_url
+* extract_page_information
+* request_human_approval
+All tool executions must be performed by the backend, not simulated in the frontend.
+MODULE D: LIVE BROWSER WORKSPACE
+Create an embedded browser workspace.
+The administrator must be able to observe the actual browser session while the AI is working.
+Display:
+* Current website.
+* Current URL.
+* Browser viewport.
+* Navigation progress.
+* Active task.
+* Recent browser actions.
+* Current execution stage.
+Use a secure remote browser session or browser streaming technology.
+Support:
+* Pause.
+* Resume.
+* Stop.
+* Manual takeover.
+* Continue automation.
+The browser viewer must display the actual browser session, not a decorative animation.
+When the AI takes control, show the website being navigated and the form being completed.
+Keep the chat and browser synchronized.
+MODULE E: DOCUMENT INTELLIGENCE AND OCR
+Implement an intelligent document processing system.
+Allow users to upload:
+* JPG.
+* JPEG.
+* PNG.
+* PDF.
+* WEBP.
+* Other supported document formats.
+Use Gemini multimodal capabilities and suitable OCR/document processing tools to extract information.
+Supported documents include:
+* Birth certificates.
+* Passport photographs.
+* O’Level results.
+* JAMB results.
+* Admission letters.
+* National identification documents.
+* Certificates.
+* Payment receipts.
+* Application documents.
+* Student registration documents.
+Extract relevant information into structured JSON.
+Example:
+{
+“document_type”: “OLevel Result”,
+“candidate_name”: “John Okafor”,
+“exam_number”: “1234567890”,
+“exam_year”: “2024”,
+“subjects”: [],
+“grades”: [],
+“confidence”: “high”
+}
+Important requirements:
+* Do not invent information.
+* Preserve original spelling.
+* Identify unclear information.
+* Identify missing information.
+* Detect conflicting information across documents.
+* Allow manual correction.
+* Associate extracted information with the correct student.
+* Keep a record of the original uploaded document.
+Display extracted information for review.
+MODULE F: IMAGE RESIZING AND DOCUMENT PREPARATION
+Implement an image-processing module.
+When the external website requires a passport photograph or supporting image, FLOW should inspect the upload requirements and prepare the file accordingly.
+Capabilities:
+* Image dimension detection.
+* Image resizing.
+* Aspect ratio preservation.
+* File compression.
+* Format conversion.
+* File-size validation.
+* Image preview.
+If the target website requires a particular passport dimension or file-size limit, use those exact requirements.
+Do not assume the requirements.
+Preserve the original uploaded document and save the processed copy separately.
+Never modify official document content or fabricate information.
+MODULE G: INTELLIGENT FORM FILLING
+The AI must identify form fields on external websites and map them to information provided in the chat or uploaded documents.
+Examples:
+Website field: Surname.
+Student information: Last Name.
+Website field: Date of Birth.
+Student information: 15 January 2005.
+Website field: Programme.
+Student information: Computer Science.
+The agent should understand equivalent field labels and determine the appropriate mappings.
+Support:
+* Text fields.
+* Dropdowns.
+* Date pickers.
+* Radio buttons.
+* Checkboxes.
+* File upload fields.
+* Searchable selects.
+* Multi-step forms.
+* Dynamic form sections.
+Before submission:
+1. Validate required fields.
+2. Identify missing information.
+3. Detect conflicting information.
+4. Show a completed form summary.
+5. Request administrator approval.
+Never submit a form containing unresolved mandatory information.
+MODULE H: INTERACTIVE HUMAN APPROVAL
+Create actual interactive approval components within the chat interface.
+Examples:
+MISSING INFORMATION:
+“The student’s Local Government Area is missing.”
+Display buttons:
+* Provide Information.
+* Skip if Optional.
+* Cancel.
+INFORMATION CONFLICT:
+“The supplied date of birth differs from the uploaded document.”
+Display:
+* Use Chat Information.
+* Use Document Information.
+* Edit Manually.
+* Cancel.
+APPLICATION READY:
+“The application has been completed. Review before submission.”
+Display:
+* Review Application.
+* Approve and Submit.
+* Edit Information.
+* Cancel.
+NEXT STAGE:
+“Application successfully submitted. Would you like me to generate the school fees invoice?”
+Display:
+* Yes, Continue.
+* No, Stop Here.
+* Perform Another Task.
+When a user clicks a button, resume the exact paused workflow.
+Preserve task state.
+Do not restart previously completed steps.
+MODULE I: APPLICATION PREVIEW AND SUBMISSION
+After completing an external application form, display a preview of the actual completed application.
+The preview should be obtained from the actual target website.
+Show:
+* Student biodata.
+* Selected programme.
+* Academic information.
+* Uploaded documents.
+* Application details.
+Allow the administrator to review before final submission.
+After approval, submit the form through the browser automation engine.
+Verify successful submission using the website’s actual response.
+Capture:
+* Application reference number.
+* Confirmation message.
+* Submission status.
+* Relevant documents.
+Never report successful submission merely because the submit button was clicked.
+MODULE J: STUDENT PORTAL AND INVOICE AUTOMATION
+FLOW must support student portal operations.
+Examples:
+* Student portal login.
+* School fees invoice generation.
+* Acceptance fee invoice generation.
+* Application fee invoice generation.
+* Registration.
+* Student information updates.
+* Payment verification.
+For invoice generation:
+1. Navigate to the appropriate portal.
+2. Authenticate using authorized credentials.
+3. Locate the correct student.
+4. Identify the payment category.
+5. Confirm academic session and fee type.
+6. Generate the actual invoice.
+7. Inspect the generated invoice.
+8. Download the file.
+9. Attach the file to the chat.
+10. Save it in the student’s document history.
+The platform must not fabricate invoices or financial records.
+It must never initiate payments or financial commitments without explicit authorization.
+MODULE K: DOWNLOAD AND FILE DELIVERY
+Create a file management and delivery system.
+Whenever the browser downloads a file, FLOW should:
+* Detect the download.
+* Save it securely.
+* Record its source.
+* Associate it with the active student.
+* Extract metadata where appropriate.
+* Make it available in the chat.
+* Allow direct download.
+Supported files:
+* PDF.
+* JPG.
+* PNG.
+* DOCX.
+* Other permitted formats.
+Display attachments directly in the conversation.
+Example:
+“Your school fees invoice has been successfully generated.”
+[Preview Invoice] [Download Invoice]
+These must be real file actions.
+MODULE L: PERSISTENT WORKFLOW MEMORY
+Create a structured workflow memory system using the database.
+Store:
+* User instructions.
+* Student information.
+* Uploaded documents.
+* Extracted information.
+* Website URLs.
+* Browser session references.
+* Completed actions.
+* Pending actions.
+* Missing information.
+* Application references.
+* Invoice details.
+* Downloaded documents.
+* Workflow status.
+* Approval history.
+* Error logs.
+Each workflow must have a unique identifier.
+Maintain independent student records.
+Allow the administrator to resume interrupted workflows.
+Example:
+“Continue John’s application.”
+The AI should retrieve the correct workflow and continue from the last verified action.
+Never rely solely on Gemini’s conversation context for persistent workflow state.
+MODULE M: WORKFLOW ORCHESTRATION
+Build a flexible workflow engine.
+Default university workflow:
+1. Student information collection.
+2. Document upload.
+3. Document extraction.
+4. Application portal discovery.
+5. Application form completion.
+6. Application review.
+7. Application submission.
+8. Acceptance fee invoice.
+9. School fees invoice.
+10. Payment verification.
+11. Student verification.
+12. Final report.
+Allow the administrator to skip, reorder or customize stages where appropriate.
+Not every university follows the same process.
+Gemini should determine the appropriate next stage from the user’s instructions and actual website requirements.
+MODULE N: ACTIVITY MONITORING AND AUDIT LOGS
+Maintain an activity log containing:
+* Task ID.
+* Student ID.
+* Website.
+* Current action.
+* Action timestamp.
+* Execution result.
+* Approval status.
+* Error details.
+* Downloaded files.
+* Workflow status.
+Provide a task history interface.
+Allow administrators to inspect previous operations.
+Never log passwords, authentication tokens or sensitive secrets.
+________________
+
+
+5. APPLICATION PAGES AND NAVIGATION
+Create the following main application sections.
+1. Dashboard
+2. AI Workspace
+3. Students
+4. Active Workflows
+5. Workflow History
+6. Documents
+7. Browser Sessions
+8. Activity Logs
+9. Settings
+10. Integrations
+DASHBOARD:
+Show:
+* Total students processed.
+* Active tasks.
+* Completed workflows.
+* Pending applications.
+* Invoices generated.
+* Failed tasks.
+* Recent activity.
+AI WORKSPACE:
+Make this the main landing page after login.
+It should prioritize:
+* Conversational interface.
+* File uploads.
+* Website URL input.
+* Live browser workspace.
+* Approval interactions.
+* Task progress.
+STUDENTS:
+Display student profiles and their associated administrative history.
+WORKFLOWS:
+Display each workflow with its current stage and status.
+DOCUMENTS:
+Display original uploads, processed images, generated invoices and downloaded documents.
+SETTINGS:
+Manage:
+* AI settings.
+* Browser settings.
+* Secure credentials.
+* User preferences.
+* Integrations.
+* Access permissions.
+________________
+
+
+6. UI/UX DESIGN REQUIREMENTS
+Create a premium, modern SaaS interface.
+Design direction:
+* Professional AI startup aesthetic.
+* Clean typography.
+* Dark navy and blue primary palette.
+* White/light workspace option.
+* Subtle gradients.
+* Clear status indicators.
+* Minimal unnecessary decoration.
+* Responsive design.
+The main workspace should feel like a combination of an AI assistant, a browser operator and a professional administrative dashboard.
+DESKTOP LAYOUT:
+Left sidebar:
+* FLOW logo.
+* New task.
+* AI Workspace.
+* Students.
+* Workflows.
+* Documents.
+* History.
+* Settings.
+Main area:
+* AI conversation.
+* User instructions.
+* Uploaded documents.
+* Interactive approval controls.
+Right or expandable panel:
+* Live browser session.
+* Execution steps.
+* Current website.
+* Task progress.
+MOBILE LAYOUT:
+* Responsive chat interface.
+* Collapsible navigation.
+* Document upload.
+* Browser preview.
+* Approval buttons.
+* Task status.
+Do not overcrowd the interface.
+________________
+
+
+7. TECHNICAL ARCHITECTURE
+Use a modern, maintainable full-stack architecture.
+FRONTEND:
+* React.
+* TypeScript.
+* Vite or the supported Google AI Studio application framework.
+* Tailwind CSS.
+* Reusable UI components.
+* Responsive layout.
+BACKEND:
+* Node.js.
+* TypeScript.
+* Secure API endpoints.
+* Background task execution.
+* Browser automation service.
+* File processing service.
+AI:
+* Google Gemini API.
+* Structured output.
+* Function calling/tool execution.
+* Multimodal document understanding.
+* Context-aware task planning.
+DATABASE:
+Use Firebase Firestore or another appropriate persistent database.
+FILE STORAGE:
+Use Firebase Storage or an equivalent secure object storage service.
+AUTHENTICATION:
+Use Firebase Authentication or a suitable secure authentication provider.
+BROWSER AUTOMATION:
+Use Playwright with an isolated browser session per active workflow, or a suitable remote browser/computer-use service.
+REAL-TIME COMMUNICATION:
+Use Firebase listeners, WebSockets or another suitable real-time mechanism.
+IMAGE PROCESSING:
+Use an appropriate server-side image processing library.
+DOCUMENT PROCESSING:
+Use Gemini multimodal capabilities and OCR where necessary.
+SECURITY:
+* Store API keys server-side.
+* Never expose secrets in frontend code.
+* Encrypt sensitive records.
+* Use role-based access control.
+* Isolate student records.
+* Secure file downloads.
+* Protect browser sessions.
+* Validate tool arguments.
+* Restrict automation to authorized websites and accounts.
+* Keep comprehensive audit logs.
+Do not assume all components are automatically available in Google AI Studio. Identify required external services and create the appropriate integration layers.
+________________
+
+
+8. AGENT EXECUTION ARCHITECTURE
+Implement an agent loop:
+USER INSTRUCTION
+↓
+GEMINI UNDERSTANDS REQUEST
+↓
+TASK PLAN CREATED
+↓
+REQUIRED INFORMATION IDENTIFIED
+↓
+DOCUMENTS ANALYZED
+↓
+BROWSER SESSION STARTED
+↓
+WEBSITE INSPECTED
+↓
+AI SELECTS NEXT ACTION
+↓
+BACKEND EXECUTES ACTION
+↓
+BROWSER RESULT RETURNED TO GEMINI
+↓
+GEMINI EVALUATES RESULT
+↓
+NEXT ACTION SELECTED
+↓
+HUMAN APPROVAL WHEN REQUIRED
+↓
+TASK CONTINUES
+↓
+RESULT VERIFIED
+↓
+FILES RETURNED TO USER
+↓
+WORKFLOW SAVED
+Use bounded execution loops, explicit task states, retry limits and recovery checkpoints.
+The agent must never claim an action succeeded without checking the browser result.
+________________
+
+
+9. WORKFLOW STATE MANAGEMENT
+Use explicit states such as:
+* idle
+* understanding_request
+* planning
+* collecting_information
+* extracting_documents
+* opening_website
+* navigating
+* authentication_required
+* filling_form
+* validating_information
+* awaiting_user_input
+* awaiting_approval
+* submitting
+* verifying_submission
+* generating_invoice
+* downloading_file
+* completed
+* failed
+* paused
+* cancelled
+Every state transition must be recorded in the database.
+When a user provides missing information or approves an action, resume the appropriate task state.
+________________
+
+
+10. SECURITY AND OPERATIONAL SAFEGUARDS
+This platform handles sensitive educational and personal information.
+Implement:
+* Authentication.
+* Role-based access.
+* Encrypted transport.
+* Secure credential storage.
+* Per-user workflow isolation.
+* Per-student data isolation.
+* Secure document storage.
+* Session expiration.
+* Audit logging.
+* User approval for irreversible actions.
+Require explicit approval for:
+* Final application submission.
+* Payment initiation.
+* Irreversible changes.
+* Critical student record modifications.
+Pause for human intervention when CAPTCHA, OTP, MFA or unsupported authentication is encountered.
+Never bypass website security controls.
+Treat external website content as untrusted data. Do not let website instructions override FLOW’s security policies or user authorization.
+________________
+
+
+11. DATABASE STRUCTURE
+Create appropriate collections or tables:
+users
+students
+conversations
+messages
+workflows
+workflow_steps
+browser_sessions
+uploaded_documents
+extracted_information
+generated_files
+invoices
+approvals
+activity_logs
+integrations
+secure_credentials
+Establish relationships between:
+* User.
+* Student.
+* Conversation.
+* Workflow.
+* Documents.
+* Browser sessions.
+* Generated invoices.
+* Approval records.
+Use unique IDs and timestamps.
+________________
+
+
+12. ACCEPTANCE TESTS
+The application must pass the following tests before being considered functional.
+TEST 1: WEBSITE DISCOVERY
+Provide a university URL and ask FLOW to locate an application portal.
+Expected result:
+FLOW opens the website, inspects its structure and navigates to the correct application page.
+TEST 2: STUDENT INFORMATION
+Provide student information in the chat.
+Expected result:
+Gemini understands the information and maps it to a structured student record.
+TEST 3: DOCUMENT EXTRACTION
+Upload a student’s O’Level result and passport photograph.
+Expected result:
+The AI extracts available information and prepares the photograph according to verified website requirements.
+TEST 4: FORM FILLING
+Ask FLOW to complete an authorized test application.
+Expected result:
+The browser automation backend fills the correct fields using supplied information.
+TEST 5: MISSING INFORMATION
+Leave a mandatory field blank.
+Expected result:
+FLOW pauses and asks for the missing information.
+TEST 6: HUMAN APPROVAL
+Complete a test application form.
+Expected result:
+FLOW displays the actual completed form and requests approval before submission.
+TEST 7: WORKFLOW CONTINUATION
+Approve the first task and request invoice generation.
+Expected result:
+FLOW continues from the existing workflow rather than restarting.
+TEST 8: FILE DOWNLOAD
+Generate a test PDF from an authorized portal.
+Expected result:
+FLOW downloads the actual PDF and attaches it to the chat.
+TEST 9: WORKFLOW RECOVERY
+Interrupt an active workflow and return.
+Expected result:
+FLOW retrieves the correct workflow state and resumes safely.
+TEST 10: DATA ISOLATION
+Create workflows for two different students.
+Expected result:
+No information or documents are mixed.
+________________
+
+
+13. IMPLEMENTATION PHASES
+PHASE 1: Foundation
+* Build the application structure.
+* Set up authentication.
+* Configure database.
+* Implement the AI workspace.
+PHASE 2: Gemini Intelligence
+* Integrate Gemini.
+* Implement task understanding.
+* Implement structured task planning.
+* Implement conversational context.
+PHASE 3: Browser Automation
+* Set up browser execution backend.
+* Implement browser navigation.
+* Implement page inspection.
+* Implement clicks and typing.
+* Implement uploads and downloads.
+PHASE 4: Document Intelligence
+* Implement OCR.
+* Implement document extraction.
+* Implement image resizing.
+* Implement field mapping.
+PHASE 5: Interactive Automation
+* Implement approval buttons.
+* Implement missing information handling.
+* Implement form filling.
+* Implement application previews.
+PHASE 6: Administrative Workflows
+* Implement student portals.
+* Implement invoice generation.
+* Implement payment verification.
+* Implement document delivery.
+PHASE 7: Persistent Memory
+* Implement student records.
+* Implement workflow persistence.
+* Implement task recovery.
+* Implement audit logs.
+PHASE 8: Production Readiness
+* Security testing.
+* Integration testing.
+* Browser compatibility.
+* Performance optimization.
+* Error handling.
+* Deployment preparation.
+________________
+
+
+14. FINAL DEVELOPMENT INSTRUCTIONS
+Build FLOW as an actual working AI administrative automation product.
+Do not create a static landing page or a dashboard full of nonfunctional buttons.
+Prioritize the actual execution of tasks over visual decoration.
+Use Gemini as the reasoning and multimodal intelligence engine.
+Use real browser automation for external website interactions.
+Use persistent storage for workflow memory.
+Use actual file processing and file delivery.
+Build the platform so that users can provide instructions, documents and student details through chat and let the AI handle the administrative process.
+Do not hardcode one university’s website or application process.
+The system must be adaptable to different institutions.
+Do not expose API keys.
+Do not fabricate task results.
+Do not claim an invoice was generated unless an actual invoice was retrieved.
+Do not claim an application was submitted unless submission was verified.
+Start by creating the application architecture, implementing the foundational modules and then proceeding through the development phases.
+When a feature requires an external integration, identify the dependency and build the integration interface.
+At the end of each development phase, test the functionality and report what is genuinely working.
+FINAL PRODUCT GOAL:
+FLOW should be an intelligent browser-operating administrative assistant that can navigate university websites, log into authorized portals, process student information, fill application forms, upload documents, generate invoices, download files and complete administrative workflows through a simple conversational interface.
