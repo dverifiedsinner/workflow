@@ -738,14 +738,14 @@ export function AIWorkspace({
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Mobile Pane Toggle (Chat / Live Browser) */}
-      <div className="lg:hidden flex items-center justify-between px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1B33]">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+      <div className="lg:hidden flex items-center justify-between px-4 py-2 border-b border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0E1729]">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-xl">
           <button
             type="button"
             onClick={() => setMobilePane('chat')}
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
               mobilePane === 'chat'
-                ? 'bg-white dark:bg-[#0F1B33] text-slate-900 dark:text-white shadow-sm'
+                ? 'bg-white dark:bg-[#17233B] text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
@@ -754,9 +754,9 @@ export function AIWorkspace({
           <button
             type="button"
             onClick={() => setMobilePane('browser')}
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
               mobilePane === 'browser'
-                ? 'bg-white dark:bg-[#0F1B33] text-slate-900 dark:text-white shadow-sm'
+                ? 'bg-white dark:bg-[#17233B] text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
@@ -771,7 +771,7 @@ export function AIWorkspace({
         <div
           className={`${
             browserExpanded ? 'hidden' : mobilePane === 'browser' ? 'hidden lg:flex' : 'flex'
-          } flex-col flex-1 min-w-0 min-h-0 bg-slate-50 dark:bg-[#091122]`}
+          } flex-col flex-1 min-w-0 min-h-0 bg-[#F8FAFC] dark:bg-[#070D19]`}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
@@ -786,7 +786,7 @@ export function AIWorkspace({
           }}
         >
           {/* Context Strip: Conversation Switcher + Student Isolation Selector */}
-          <div className="px-4 py-2.5 bg-white dark:bg-[#0F1B33] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 py-2.5 bg-white/90 dark:bg-[#0E1729]/90 backdrop-blur-sm border-b border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <select
                 aria-label="Conversation History"
@@ -794,7 +794,7 @@ export function AIWorkspace({
                 onChange={(e) => {
                   if (e.target.value) onSelectConversation(e.target.value);
                 }}
-                className="text-xs font-medium bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-100 max-w-[230px] truncate"
+                className="text-xs font-medium bg-slate-50 dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-lg px-3 py-1.5 text-slate-800 dark:text-slate-100 max-w-[240px] truncate focus:outline-none focus:ring-2 focus:ring-blue-600/30"
               >
                 <option value="">Current Workspace Thread</option>
                 {conversations.map((c) => (
@@ -807,7 +807,7 @@ export function AIWorkspace({
               <button
                 type="button"
                 onClick={onNewTask}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 New Task
@@ -820,7 +820,7 @@ export function AIWorkspace({
                 aria-label="Isolated Student Context"
                 value={activeStudentId || ''}
                 onChange={(e) => onSelectStudent(e.target.value || null)}
-                className="text-xs bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-800 dark:text-slate-100 max-w-[200px]"
+                className="text-xs bg-slate-50 dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-lg px-3 py-1.5 text-slate-800 dark:text-slate-100 max-w-[210px] focus:outline-none focus:ring-2 focus:ring-blue-600/30"
               >
                 <option value="">Auto-detect Student from Chat</option>
                 {students.map((s) => (
@@ -834,53 +834,55 @@ export function AIWorkspace({
 
           {/* Drag Overlay */}
           {isDragging && (
-            <div className="mx-4 mt-3 p-4 rounded-xl border-2 border-dashed border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 text-center text-xs font-medium text-blue-800 dark:text-blue-200">
-              Drop student passport photographs, O'Level results, JAMB slips, or PDFs to upload and extract automatically.
+            <div className="mx-4 mt-3 p-4 rounded-xl border-2 border-dashed border-blue-500 bg-blue-50/90 dark:bg-blue-950/40 text-center text-xs font-medium text-blue-800 dark:text-blue-200">
+              Drop student passport photographs, O&apos;Level results, JAMB slips, or PDFs to upload and extract automatically.
             </div>
           )}
 
           {/* Conversation Transcript */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-5">
             {messages.length === 0 && !running ? (
-              <div className="max-w-2xl mx-auto py-8 space-y-6">
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
-                    FLOW Command Centre · Real-Time Live Website Automation
-                  </p>
-                  <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              <div className="max-w-2xl mx-auto py-6 space-y-7">
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
+                    <span>FLOW Command Centre</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Live Portal Automation</span>
+                  </div>
+                  <h2 className="text-2xl sm:text-[1.75rem] font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
                     Automate live university portals in real time
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Enter any public university portal <span className="font-mono text-xs">https://</span> URL, attach student documents, and watch FLOW navigate, extract OCR data, resize passport photos, fill forms, and pause for your approval live.
+                    Enter any public university portal <span className="font-mono text-xs text-slate-800 dark:text-slate-200">https://</span> URL, attach student documents, and watch FLOW navigate, extract OCR fields, prepare passport photos, and pause for your approval live.
                   </p>
                 </div>
 
                 {/* 3-Step Live Quick Start */}
-                <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">How to start a live workflow</div>
-                  <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                <div className="bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-5 space-y-3.5 shadow-xs">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">How to launch a live workflow</div>
+                  <div className="grid sm:grid-cols-3 gap-4 text-xs">
                     <div className="space-y-1">
-                      <div className="font-semibold text-blue-700 dark:text-blue-400">01. Add Student &amp; Docs</div>
+                      <div className="font-semibold text-blue-600 dark:text-blue-400">01. Select Student &amp; Docs</div>
                       <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Select a student above (or type biodata in chat) and drop their passport photo or O&apos;Level PDF.
+                        Choose a student above or drop their passport photo and O&apos;Level PDF for automatic extraction.
                       </p>
                     </div>
                     <div className="space-y-1">
-                      <div className="font-semibold text-blue-700 dark:text-blue-400">02. Paste Live Portal URL</div>
+                      <div className="font-semibold text-blue-600 dark:text-blue-400">02. Paste Portal URL</div>
                       <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Enter any live <span className="font-mono">https://</span> admissions or student portal URL below.
+                        Enter any public <span className="font-mono">https://</span> admissions or student portal URL below.
                       </p>
                     </div>
                     <div className="space-y-1">
-                      <div className="font-semibold text-blue-700 dark:text-blue-400">03. Watch &amp; Approve Live</div>
+                      <div className="font-semibold text-blue-600 dark:text-blue-400">03. Watch &amp; Approve</div>
                       <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Every browser click streams live on the right. Use Manual Takeover for CAPTCHA/OTP and approve final submit.
+                        Monitor every step live on the right. Use Manual Takeover for CAPTCHAs and approve before submit.
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="grid sm:grid-cols-3 gap-3">
+                <div className="grid sm:grid-cols-3 gap-3.5">
                   {STARTER_PROMPTS.map((starter) => (
                     <button
                       key={starter.label}
@@ -888,9 +890,9 @@ export function AIWorkspace({
                       onClick={() => {
                         setPromptInput(starter.text);
                       }}
-                      className="text-left p-4 rounded-xl bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 transition-colors space-y-1.5"
+                      className="text-left p-4 rounded-2xl bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800/80 hover:border-blue-500/80 dark:hover:border-blue-500/80 shadow-xs hover:shadow-sm transition-all space-y-1.5"
                     >
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{starter.label}</div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white">{starter.label}</div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-3 leading-relaxed">
                         {starter.text}
                       </p>
@@ -910,10 +912,10 @@ export function AIWorkspace({
                   return (
                     <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
                       <div
-                        className={`max-w-[92%] sm:max-w-[85%] rounded-xl px-4 py-3.5 text-sm leading-relaxed ${
+                        className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-4 py-3.5 text-sm leading-relaxed ${
                           isUser
-                            ? 'bg-blue-700 text-white'
-                            : 'bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100'
+                            ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/15'
+                            : 'bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800/80 text-slate-800 dark:text-slate-100 shadow-xs'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-4 text-[11px] mb-1.5 opacity-75">
@@ -925,7 +927,7 @@ export function AIWorkspace({
 
                         {/* Structured Execution Plan */}
                         {!isUser && msg.planSteps && msg.planSteps.length > 0 && (
-                          <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                          <div className="mt-3 pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
                             <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                               Execution Plan
                             </div>
@@ -946,10 +948,10 @@ export function AIWorkspace({
                             {attachments.map(({ id, meta }) => (
                               <div
                                 key={id}
-                                className={`flex items-center justify-between gap-3 px-3 py-2 rounded-lg border text-xs ${
+                                className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border text-xs ${
                                   isUser
-                                    ? 'bg-blue-800/60 border-blue-500/40 text-white'
-                                    : 'bg-slate-50 dark:bg-[#0B1529] border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                                    ? 'bg-blue-700/60 border-blue-400/30 text-white'
+                                    : 'bg-slate-50 dark:bg-[#091122] border-slate-200/80 dark:border-slate-700/80 text-slate-800 dark:text-slate-100'
                                 }`}
                               >
                                 <div className="flex items-center gap-2 min-w-0">
@@ -960,7 +962,7 @@ export function AIWorkspace({
                                   )}
                                   <div className="min-w-0">
                                     <div className="font-medium truncate">{meta!.fileName}</div>
-                                    <div className="text-[11px] opacity-75 font-mono">
+                                    <div className="text-[11px] opacity-75 font-mono tabular-nums">
                                       {meta!.badge} · {Math.ceil(meta!.sizeBytes / 1024)} KB
                                     </div>
                                   </div>
@@ -969,10 +971,10 @@ export function AIWorkspace({
                                   <button
                                     type="button"
                                     onClick={() => onPreviewFile(meta!)}
-                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium whitespace-nowrap ${
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-colors ${
                                       isUser
                                         ? 'bg-white/15 hover:bg-white/25 text-white'
-                                        : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                        : 'bg-white dark:bg-[#0E1729] border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                                     }`}
                                   >
                                     <Eye className="w-3 h-3" />
@@ -981,10 +983,10 @@ export function AIWorkspace({
                                   <button
                                     type="button"
                                     onClick={() => void handleDownloadDirect(meta!.downloadUrl, meta!.fileName)}
-                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium whitespace-nowrap ${
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap transition-colors ${
                                       isUser
-                                        ? 'bg-white text-blue-800 hover:bg-blue-50'
-                                        : 'bg-blue-700 text-white hover:bg-blue-800'
+                                        ? 'bg-white text-blue-700 hover:bg-blue-50'
+                                        : 'bg-blue-600 text-white hover:bg-blue-700'
                                     }`}
                                   >
                                     <Download className="w-3 h-3" />
@@ -1013,17 +1015,17 @@ export function AIWorkspace({
                 })}
 
                 {running && (
-                  <div className="rounded-xl bg-white dark:bg-[#0F1B33] border border-blue-200 dark:border-blue-900/70 p-4 space-y-3">
+                  <div className="rounded-2xl bg-white dark:bg-[#0E1729] border border-blue-200/90 dark:border-blue-900/70 p-4 space-y-3 shadow-xs">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
-                        <Loader2 className="w-4 h-4 text-blue-700 dark:text-blue-400 animate-spin shrink-0" />
+                        <Loader2 className="w-4 h-4 text-blue-600 dark:text-blue-400 animate-spin shrink-0" />
                         <span>Live Execution in Progress</span>
                       </div>
-                      <span className="text-[11px] font-mono text-blue-700 dark:text-blue-400">Real-Time Stream</span>
+                      <span className="text-[11px] font-mono text-blue-600 dark:text-blue-400">Real-Time Stream</span>
                     </div>
 
                     {livePlanSteps.length > 0 && (
-                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                      <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1">
                         <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Planned Steps</div>
                         <ol className="space-y-1">
                           {livePlanSteps.map((step, i) => (
@@ -1036,17 +1038,17 @@ export function AIWorkspace({
                       </div>
                     )}
 
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 max-h-48 overflow-y-auto">
+                    <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 max-h-48 overflow-y-auto">
                       {liveEvents.length === 0 ? (
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Connecting to Gemini 4 and initializing live browser...
+                          Initializing real-time workflow and connecting to live browser...
                         </p>
                       ) : (
                         liveEvents.map((ev, idx) => (
                           <div key={`${ev.timestamp}_${idx}`} className="flex items-start justify-between gap-2 text-xs">
                             <div className="min-w-0">
                               {ev.toolName && (
-                                <span className="font-mono text-[11px] text-blue-700 dark:text-blue-400 mr-1.5">
+                                <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400 mr-1.5">
                                   {ev.toolName}
                                 </span>
                               )}
@@ -1081,23 +1083,23 @@ export function AIWorkspace({
 
           {/* Attached Student Documents Bar (with one-click Passport Resize & OCR Review) */}
           {studentDocs.length > 0 && (
-            <div className="px-4 py-2 bg-white dark:bg-[#0F1B33] border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
+            <div className="px-4 py-2 bg-white/95 dark:bg-[#0E1729]/95 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center gap-2 overflow-x-auto">
               <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Active Documents:</span>
               {studentDocs.slice(0, 6).map((docItem) => {
                 const ocr = extractedInfos.find((e) => e.documentId === docItem.id);
                 return (
                   <div
                     key={docItem.id}
-                    className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 text-xs shrink-0"
+                    className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#091122] border border-slate-200/80 dark:border-slate-700/80 text-xs shrink-0"
                   >
                     <button
                       type="button"
                       onClick={() => onPreviewFile(docItem)}
-                      className="font-medium text-slate-800 dark:text-slate-100 hover:text-blue-700 max-w-[140px] truncate"
+                      className="font-medium text-slate-800 dark:text-slate-100 hover:text-blue-600 max-w-[140px] truncate"
                     >
                       {docItem.fileName}
                     </button>
-                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
                       {docItem.width && docItem.height ? `${docItem.width}x${docItem.height} · ` : ''}
                       {Math.ceil(docItem.sizeBytes / 1024)}KB
                     </span>
@@ -1113,7 +1115,7 @@ export function AIWorkspace({
                         disabled={uploading}
                         onClick={() => void handlePrepareImage(docItem)}
                         title="Resize & compress to 300x300px <= 50KB while keeping original"
-                        className="inline-flex items-center gap-1 text-[11px] text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+                        className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
                       >
                         <SlidersHorizontal className="w-3 h-3" />
                         Prepare 300px
@@ -1125,8 +1127,8 @@ export function AIWorkspace({
             </div>
           )}
 
-          {/* Command Centre Composer */}
-          <div className="p-3 sm:p-4 bg-white dark:bg-[#0F1B33] border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+          {/* Elevated Command Centre Composer Dock */}
+          <div className="p-3.5 sm:p-4 bg-white dark:bg-[#0E1729] border-t border-slate-200/80 dark:border-slate-800/80 space-y-2.5">
             {/* Dedicated Live Website URL Bar */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
@@ -1136,7 +1138,7 @@ export function AIWorkspace({
                   value={targetUrlInput}
                   onChange={(e) => setTargetUrlInput(e.target.value)}
                   placeholder="Enter live university portal URL (e.g. https://portal.university.edu)"
-                  className="w-full pl-8 pr-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full pl-8 pr-3 py-2 text-xs font-mono bg-slate-50 dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-xl text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-colors"
                 />
               </div>
               {portalBookmarks.length > 0 && (
@@ -1146,7 +1148,7 @@ export function AIWorkspace({
                   onChange={(e) => {
                     if (e.target.value) setTargetUrlInput(e.target.value);
                   }}
-                  className="px-2.5 py-1.5 text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 max-w-[165px]"
+                  className="px-2.5 py-2 text-xs bg-slate-50 dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-xl text-slate-700 dark:text-slate-200 max-w-[165px]"
                 >
                   <option value="">Saved Portals</option>
                   {portalBookmarks.map((b) => (
@@ -1160,9 +1162,9 @@ export function AIWorkspace({
                 <button
                   type="button"
                   onClick={() => setTargetUrlInput(activeStudent.universityUrl || '')}
-                  className="px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+                  className="px-3 py-2 text-xs font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
                 >
-                  Use Student Portal URL
+                  Use Student URL
                 </button>
               )}
             </div>
@@ -1194,7 +1196,7 @@ export function AIWorkspace({
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
                 title="Upload passport photo, O'Level result, or PDF"
-                className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 disabled:opacity-50"
+                className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/90 bg-slate-50 dark:bg-[#091122] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 disabled:opacity-50"
               >
                 {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
               </button>
@@ -1203,10 +1205,10 @@ export function AIWorkspace({
                 type="button"
                 onClick={handleToggleVoice}
                 title={listening ? 'Stop voice input' : 'Voice instruction'}
-                className={`p-2.5 rounded-lg border transition-colors shrink-0 ${
+                className={`p-2.5 rounded-xl border transition-colors shrink-0 ${
                   listening
                     ? 'border-red-500 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    : 'border-slate-200 dark:border-slate-700/90 bg-slate-50 dark:bg-[#091122] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1223,13 +1225,13 @@ export function AIWorkspace({
                   }
                 }}
                 placeholder="Instruct FLOW naturally with student details, portal actions, or say 'Continue John's application'..."
-                className="flex-1 resize-none px-3.5 py-2 text-sm bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="flex-1 resize-none px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-colors"
               />
 
               <button
                 type="submit"
                 disabled={running || !promptInput.trim()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
               >
                 {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 Run

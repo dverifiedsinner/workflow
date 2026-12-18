@@ -14,13 +14,13 @@ import {
   Moon,
   Plus,
   Settings,
-  ShieldCheck,
   Sun,
   Users,
   Workflow,
   X,
 } from 'lucide-react';
 import { AIWorkspace } from './components/AIWorkspace';
+import { AuthScreen } from './components/AuthScreen';
 import { DashboardView } from './components/DashboardView';
 import { DocumentsView } from './components/DocumentsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -29,7 +29,13 @@ import { ActivityLogsView, BrowserSessionsView } from './components/OperationsVi
 import { IntegrationsView, SettingsView } from './components/SettingsIntegrationsView';
 import { StudentsView } from './components/StudentsView';
 import { WorkflowsView } from './components/WorkflowsView';
-import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
+import {
+  auth,
+  completeGoogleRedirectIfNeeded,
+  formatAuthError,
+  signOutUser,
+  type FormattedAuthError,
+} from './lib/firebase';
 import {
   ensureUserProfile,
   listActivityLogs,
@@ -73,33 +79,62 @@ interface ToastState {
   tone: 'info' | 'success' | 'error';
 }
 
-const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'workspace', label: 'AI Workspace', icon: Bot },
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'students', label: 'Students', icon: Users },
-  { id: 'active_workflows', label: 'Active Workflows', icon: Workflow },
-  { id: 'workflow_history', label: 'Workflow History', icon: History },
-  { id: 'documents', label: 'Documents', icon: FileStack },
-  { id: 'browser_sessions', label: 'Browser Sessions', icon: MonitorPlay },
-  { id: 'activity_logs', label: 'Activity Logs', icon: Activity },
-  { id: 'settings', label: 'Settings', icon: Settings },
-  { id: 'integrations', label: 'Integrations', icon: Link2 },
+interface NavGroup {
+  label: string;
+  items: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }>;
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Workspace',
+    items: [
+      { id: 'workspace', label: 'AI Workspace', icon: Bot },
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'students', label: 'Students', icon: Users },
+    ],
+  },
+  {
+    label: 'Operations',
+    items: [
+      { id: 'active_workflows', label: 'Active Workflows', icon: Workflow },
+      { id: 'workflow_history', label: 'Workflow History', icon: History },
+      { id: 'documents', label: 'Documents', icon: FileStack },
+      { id: 'browser_sessions', label: 'Browser Sessions', icon: MonitorPlay },
+      { id: 'activity_logs', label: 'Activity Logs', icon: Activity },
+    ],
+  },
+  {
+    label: 'Configuration',
+    items: [
+      { id: 'integrations', label: 'Integrations', icon: Link2 },
+      { id: 'settings', label: 'Settings', icon: Settings },
+    ],
+  },
 ];
+
+const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 function FlowLogoMark() {
   return (
     <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-      <rect width="28" height="28" rx="7" fill="#1D4ED8" />
-      <path d="M7.5 9.5H20.5M7.5 14H16.5M7.5 18.5H13" stroke="white" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="19.5" cy="18.5" r="2.2" fill="#93C5FD" />
+      <rect width="28" height="28" rx="8" fill="#2563EB" />
+      <path d="M7.5 9.5H20.5M7.5 14H16.5M7.5 18.5H13" stroke="white" strokeWidth="2.3" strokeLinecap="round" />
+      <circle cx="19.5" cy="18.5" r="2.1" fill="#BFDBFE" />
     </svg>
   );
+}
+
+function getUserInitials(name?: string | null, email?: string | null): string {
+  const source = (name || email || 'AD').trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return source.slice(0, 2).toUpperCase();
 }
 
 function FlowApplication() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
+  const [redirectAuthError, setRedirectAuthError] = useState<FormattedAuthError | null>(null);
 
   const [section, setSection] = useState<NavSection>('workspace');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -150,66 +185,77 @@ function FlowApplication() {
   }, [theme]);
 
   useEffect(() => {
+    let active = true;
+    completeGoogleRedirectIfNeeded().catch((err) => {
+      if (active) setRedirectAuthError(formatAuthError(err));
+    });
     const unsub = onAuthStateChanged(auth, (u) => {
+      if (!active) return;
       setUser(u);
       setAuthReady(true);
     });
-    return unsub;
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
-  const refreshAllData = useCallback(async (uid: string, convOverride?: string | null) => {
-    const [
-      stu,
-      convs,
-      wfs,
-      steps,
-      sessions,
-      uploads,
-      extracted,
-      genFiles,
-      invs,
-      aprs,
-      logs,
-      intgs,
-      creds,
-    ] = await Promise.all([
-      listStudents(uid),
-      listConversations(uid),
-      listWorkflows(uid),
-      listWorkflowSteps(uid),
-      listBrowserSessions(uid),
-      listUploadedDocuments(uid),
-      listExtractedInfo(uid),
-      listGeneratedFiles(uid),
-      listInvoices(uid),
-      listApprovals(uid),
-      listActivityLogs(uid),
-      listIntegrations(uid),
-      listSecureCredentials(uid),
-    ]);
+  const refreshAllData = useCallback(
+    async (uid: string, convOverride?: string | null) => {
+      const [
+        stu,
+        convs,
+        wfs,
+        steps,
+        sessions,
+        uploads,
+        extracted,
+        genFiles,
+        invs,
+        aprs,
+        logs,
+        intgs,
+        creds,
+      ] = await Promise.all([
+        listStudents(uid),
+        listConversations(uid),
+        listWorkflows(uid),
+        listWorkflowSteps(uid),
+        listBrowserSessions(uid),
+        listUploadedDocuments(uid),
+        listExtractedInfo(uid),
+        listGeneratedFiles(uid),
+        listInvoices(uid),
+        listApprovals(uid),
+        listActivityLogs(uid),
+        listIntegrations(uid),
+        listSecureCredentials(uid),
+      ]);
 
-    setStudents(stu);
-    setConversations(convs);
-    setWorkflows(wfs);
-    setWorkflowSteps(steps);
-    setBrowserSessions(sessions);
-    setUploadedDocs(uploads);
-    setExtractedInfos(extracted);
-    setGeneratedFiles(genFiles);
-    setInvoices(invs);
-    setApprovals(aprs);
-    setActivityLogs(logs);
-    setIntegrations(intgs);
-    setCredentials(creds);
+      setStudents(stu);
+      setConversations(convs);
+      setWorkflows(wfs);
+      setWorkflowSteps(steps);
+      setBrowserSessions(sessions);
+      setUploadedDocs(uploads);
+      setExtractedInfos(extracted);
+      setGeneratedFiles(genFiles);
+      setInvoices(invs);
+      setApprovals(aprs);
+      setActivityLogs(logs);
+      setIntegrations(intgs);
+      setCredentials(creds);
 
-    const targetConv = convOverride !== undefined ? convOverride : activeConversationId;
-    if (targetConv) {
-      const msgs = await listMessagesForConversation(uid, targetConv);
-      setMessages(msgs);
-    } else {
-      setMessages([]);
-    }
-  }, [activeConversationId]);
+      const targetConv = convOverride !== undefined ? convOverride : activeConversationId;
+      if (targetConv) {
+        const msgs = await listMessagesForConversation(uid, targetConv);
+        setMessages(msgs);
+      } else {
+        setMessages([]);
+      }
+    },
+    [activeConversationId]
+  );
 
   useEffect(() => {
     if (!authReady || !user) return;
@@ -258,17 +304,6 @@ function FlowApplication() {
       } catch {
         // non-blocking theme preference persistence
       }
-    }
-  };
-
-  const handleSignIn = async () => {
-    setSigningIn(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.', 'error');
-    } finally {
-      setSigningIn(false);
     }
   };
 
@@ -330,103 +365,36 @@ function FlowApplication() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#091122]">
-        <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
-          <Loader2 className="w-5 h-5 text-blue-700 animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#070D19]">
+        <div className="flex items-center gap-3 px-5 py-3 rounded-xl bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800 shadow-sm text-sm text-slate-600 dark:text-slate-300">
+          <Loader2 className="w-4 h-4 text-blue-600 animate-spin" />
           <span>Initializing FLOW Workspace...</span>
         </div>
       </div>
     );
   }
 
-  // Clean Authenticated Entry Screen
   if (!user) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#091122] flex flex-col lg:flex-row">
-        <div className="lg:w-1/2 bg-[#0B162C] text-white p-8 sm:p-14 flex flex-col justify-between">
-          <div className="flex items-center gap-3">
-            <FlowLogoMark />
-            <span className="text-xl font-bold tracking-tight">FLOW</span>
-          </div>
-
-          <div className="max-w-lg space-y-6 my-12">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight">
-              Your intelligent administrative assistant for university portals
-            </h1>
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Automate undergraduate admissions, multimodal O’Level OCR extraction, passport photo preparation, portal login, and official PDF fee invoice downloads through a single conversational command centre.
-            </p>
-            <div className="grid sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800 text-xs text-slate-300">
-              <div>
-                <div className="font-semibold text-white">Live Playwright Execution</div>
-                <p className="mt-1 text-slate-400">Observe every navigation and form fill live, with instant manual takeover for CAPTCHAs or OTPs.</p>
-              </div>
-              <div>
-                <div className="font-semibold text-white">Human Approval Gates</div>
-                <p className="mt-1 text-slate-400">Explicit review before final submissions, conflict resolution, and persistent per-student isolation.</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="text-xs text-slate-400">
-            FLOW Administrative Automation Platform · University ICT &amp; Admissions Operations
-          </div>
-        </div>
-
-        <div className="lg:w-1/2 flex items-center justify-center p-8 sm:p-14">
-          <div className="w-full max-w-sm space-y-6">
-            <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Administrator Sign In</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Sign in with your Google account to access isolated student records, persistent workflows, and live browser sessions.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={() => void handleSignIn()}
-              className="w-full flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors disabled:opacity-50"
-            >
-              {signingIn ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-              Continue with Google
-            </button>
-
-            <p className="text-xs text-slate-400 dark:text-slate-500 leading-relaxed">
-              Every student dossier, workflow checkpoint, and encrypted portal credential is scoped strictly to your authenticated workspace.
-            </p>
-          </div>
-        </div>
-      </div>
+      <AuthScreen
+        theme={theme}
+        onToggleTheme={(t) => void handleThemeToggle(t)}
+        initialError={redirectAuthError}
+      />
     );
   }
 
-  const currentNavLabel = NAV_ITEMS.find((i) => i.id === section)?.label || 'AI Workspace';
+  const currentNavLabel = ALL_NAV_ITEMS.find((i) => i.id === section)?.label || 'AI Workspace';
+  const userInitials = getUserInitials(user.displayName || userProfile?.displayName, user.email);
 
-  return (
-    <div className="h-screen w-screen overflow-hidden flex bg-slate-50 dark:bg-[#091122] text-slate-900 dark:text-slate-100">
-      {/* Persistent Dark Navy Desktop Sidebar */}
-      <aside className="hidden md:flex md:flex-col w-64 shrink-0 bg-[#0B162C] text-slate-200 border-r border-slate-800/80">
-        <div className="px-5 py-4 flex items-center justify-between border-b border-slate-800/80">
-          <div className="flex items-center gap-2.5">
-            <FlowLogoMark />
-            <span className="text-base font-bold tracking-tight text-white">FLOW</span>
+  const renderNavGroups = (onPick?: () => void) => (
+    <div className="space-y-5">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.label} className="space-y-1">
+          <div className="px-3 pb-1 text-[11px] font-medium text-slate-500 tracking-wide">
+            {group.label}
           </div>
-        </div>
-
-        <div className="p-3">
-          <button
-            type="button"
-            onClick={handleNewTask}
-            className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-600 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            New Task
-          </button>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-0.5">
-          {NAV_ITEMS.map((item) => {
+          {group.items.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
             const badgeCount =
@@ -436,35 +404,74 @@ function FlowApplication() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSection(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                onClick={() => {
+                  setSection(item.id);
+                  onPick?.();
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-blue-700/20 text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                    ? 'bg-white/[0.11] text-white shadow-xs'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className={`w-4 h-4 ${active ? 'text-blue-400' : 'text-slate-400'}`} />
-                  {item.label}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-400' : 'text-slate-500'}`} />
+                  <span className="truncate">{item.label}</span>
                 </span>
                 {badgeCount > 0 && (
-                  <span className="font-mono text-[11px] text-amber-300 tabular-nums">{badgeCount}</span>
+                  <span className="font-mono text-[11px] font-semibold text-amber-300 tabular-nums">
+                    {badgeCount}
+                  </span>
                 )}
               </button>
             );
           })}
-        </nav>
+        </div>
+      ))}
+    </div>
+  );
 
-        <div className="p-3.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">
-          <div className="min-w-0">
-            <div className="font-medium text-white truncate">{user.displayName || 'Administrator'}</div>
-            <div className="text-[11px] text-slate-400 truncate">{user.email}</div>
+  return (
+    <div className="h-screen w-screen overflow-hidden flex bg-[#F8FAFC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100">
+      {/* Persistent Refined Dark Navy Sidebar */}
+      <aside className="hidden md:flex md:flex-col w-64 shrink-0 bg-[#0B1220] dark:bg-[#090F1D] text-slate-200 border-r border-slate-800/80">
+        <div className="h-14 px-5 flex items-center justify-between border-b border-white/[0.07]">
+          <div className="flex items-center gap-2.5">
+            <FlowLogoMark />
+            <span className="text-base font-bold tracking-tight text-white">FLOW</span>
+          </div>
+        </div>
+
+        <div className="p-3.5">
+          <button
+            type="button"
+            onClick={handleNewTask}
+            className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-sm shadow-blue-950/30 transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            New Task
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 pb-4">{renderNavGroups()}</nav>
+
+        <div className="p-3.5 border-t border-white/[0.07] flex items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-400/25 text-blue-200 font-semibold text-xs flex items-center justify-center shrink-0">
+              {userInitials}
+            </div>
+            <div className="min-w-0">
+              <div className="font-medium text-white truncate">
+                {user.displayName || userProfile?.displayName || 'Administrator'}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">{user.email}</div>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => void signOutUser()}
             title="Sign Out"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg shrink-0"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors shrink-0"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -473,55 +480,47 @@ function FlowApplication() {
 
       {/* Mobile Collapsible Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden bg-slate-950/60" onClick={() => setMobileMenuOpen(false)}>
+        <div
+          className="fixed inset-0 z-50 md:hidden bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => setMobileMenuOpen(false)}
+        >
           <div
-            className="w-64 h-full bg-[#0B162C] text-slate-200 flex flex-col"
+            className="w-64 h-full bg-[#0B1220] text-slate-200 flex flex-col border-r border-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3.5 flex items-center justify-between border-b border-slate-800">
-              <div className="flex items-center gap-2">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.07]">
+              <div className="flex items-center gap-2.5">
                 <FlowLogoMark />
                 <span className="text-base font-bold text-white">FLOW</span>
               </div>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} className="p-1 text-slate-400">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-3">
+            <div className="p-3.5">
               <button
                 type="button"
                 onClick={handleNewTask}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg"
+                className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-xl"
               >
                 <Plus className="w-4 h-4" />
                 New Task
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto px-3 space-y-0.5">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = section === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSection(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium ${
-                      active ? 'bg-blue-700/20 text-white' : 'text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {item.label}
-                  </button>
-                );
-              })}
+            <nav className="flex-1 overflow-y-auto px-3 pb-4">
+              {renderNavGroups(() => setMobileMenuOpen(false))}
             </nav>
-            <div className="p-3 border-t border-slate-800 flex items-center justify-between text-xs">
+            <div className="p-3.5 border-t border-white/[0.07] flex items-center justify-between text-xs">
               <span className="truncate text-slate-300">{user.email}</span>
-              <button type="button" onClick={() => void signOutUser()} className="p-1.5 text-slate-400">
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg"
+              >
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
@@ -529,34 +528,46 @@ function FlowApplication() {
         </div>
       )}
 
-      {/* Main Right Column: Top Header + Active Page */}
+      {/* Main Right Column: Frosted Glass Top Header + Active Page */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        <header className="h-13 shrink-0 px-4 sm:px-6 bg-white dark:bg-[#0F1B33] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+        <header className="h-14 shrink-0 px-4 sm:px-6 glass-header border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-4 z-10">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
               className="md:hidden p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 truncate">
               <span className="font-semibold text-slate-900 dark:text-white whitespace-nowrap">FLOW</span>
-              <span aria-hidden="true">/</span>
-              <span className="truncate">{currentNavLabel}</span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">/</span>
+              <span className="font-medium text-slate-700 dark:text-slate-200 truncate">{currentNavLabel}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => void handleThemeToggle(theme === 'light' ? 'dark' : 'light')}
               title={theme === 'light' ? 'Switch to Dark Navy theme' : 'Switch to Light theme'}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               {theme === 'light' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">{theme === 'light' ? 'Dark Navy' : 'Light'}</span>
             </button>
+
+            {section !== 'workspace' && (
+              <button
+                type="button"
+                onClick={handleNewTask}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Task</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -701,16 +712,16 @@ function FlowApplication() {
       {/* Real File Preview Modal */}
       <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
 
-      {/* Non-blocking Toast */}
+      {/* Non-blocking Frosted Toast */}
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-4 right-4 z-50 max-w-sm px-4 py-3 rounded-xl text-xs font-medium shadow-lg border ${
+          className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl text-xs font-medium shadow-xl border backdrop-blur-md ${
             toast.tone === 'error'
-              ? 'bg-red-50 dark:bg-red-950 border-red-300 dark:border-red-800 text-red-900 dark:text-red-100'
+              ? 'bg-red-50/95 dark:bg-red-950/95 border-red-200 dark:border-red-800 text-red-900 dark:text-red-100'
               : toast.tone === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
-                : 'bg-slate-900 dark:bg-slate-800 border-slate-700 text-white'
+                ? 'bg-emerald-50/95 dark:bg-emerald-950/95 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
+                : 'bg-slate-900/95 dark:bg-slate-800/95 border-slate-700 text-white'
           }`}
         >
           {toast.message}

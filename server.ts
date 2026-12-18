@@ -594,7 +594,7 @@ async function startServer() {
 
   const server = http.createServer(app);
 
-  // Frontend serving (Vite middleware in dev with HMR & Vite WS disabled for Cloud Run proxy reliability, dist/ in production)
+  // Frontend serving (Vite middleware in dev attached to Express HTTP server for proxy reliability, dist/ in production)
   if (!isProduction) {
     process.env.DISABLE_HMR = 'true';
     const { createServer: createViteServer } = await import('vite');
@@ -602,7 +602,9 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: false,
-        ws: false,
+        ws: {
+          server,
+        },
       },
       appType: 'spa',
     });

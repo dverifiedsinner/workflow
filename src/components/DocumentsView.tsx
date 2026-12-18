@@ -40,6 +40,9 @@ interface DocumentsViewProps {
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
+const INPUT_CLASS =
+  'w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-colors';
+
 export function DocumentsView({
   uid,
   students,
@@ -197,15 +200,15 @@ export function DocumentsView({
   };
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-6 lg:p-8 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Documents &amp; OCR</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Original uploads, sharp-resized passport copies, real downloaded portal PDFs, and verifiable Gemini OCR extractions.
+            Original uploads, resized passport copies, downloaded portal PDFs, and verifiable OCR extractions.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <input
             ref={inputRef}
             type="file"
@@ -221,7 +224,7 @@ export function DocumentsView({
             type="button"
             disabled={busy}
             onClick={() => inputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs whitespace-nowrap disabled:opacity-50 transition-colors"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
             Upload &amp; Extract
@@ -231,14 +234,14 @@ export function DocumentsView({
 
       {/* Tabs + Student Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
+        <div className="flex items-center gap-1 p-1 bg-slate-100/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 rounded-xl overflow-x-auto max-w-full">
           <button
             type="button"
             onClick={() => setTab('uploads')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 tabular-nums ${
               tab === 'uploads'
-                ? 'bg-white dark:bg-[#0F1B33] text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-[#17233B] text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Uploads &amp; Prepared Images ({filteredUploads.length})
@@ -246,10 +249,10 @@ export function DocumentsView({
           <button
             type="button"
             onClick={() => setTab('downloads')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 tabular-nums ${
               tab === 'downloads'
-                ? 'bg-white dark:bg-[#0F1B33] text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-[#17233B] text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Invoices &amp; Downloads ({filteredDownloads.length + invoices.length})
@@ -257,10 +260,10 @@ export function DocumentsView({
           <button
             type="button"
             onClick={() => setTab('ocr')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 tabular-nums ${
               tab === 'ocr'
-                ? 'bg-white dark:bg-[#0F1B33] text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-[#17233B] text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             OCR Extractions ({filteredOcr.length})
@@ -271,7 +274,7 @@ export function DocumentsView({
           aria-label="Filter by student"
           value={selectedStudentId}
           onChange={(e) => setSelectedStudentId(e.target.value)}
-          className="text-xs bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-800 dark:text-slate-100"
+          className="text-xs bg-white dark:bg-[#0E1729] border border-slate-200/90 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-800 dark:text-slate-100 shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
         >
           <option value="">All Students</option>
           {students.map((s) => (
@@ -284,48 +287,54 @@ export function DocumentsView({
 
       {/* Uploads & Processed Images Table */}
       {tab === 'uploads' && (
-        <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+        <div className="bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800/80 rounded-2xl shadow-xs overflow-x-auto">
           {filteredUploads.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
-              No uploaded documents yet. Upload passport photographs, O’Level results, birth certificates, or PDFs above.
+            <div className="p-12 text-center space-y-2">
+              <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-center mx-auto">
+                <FileImage className="w-5 h-5 text-slate-400" />
+              </div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">No uploaded documents yet</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Upload passport photographs, O’Level results, birth certificates, or PDFs using the button above.
+              </p>
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+              <thead className="border-b border-slate-200/80 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/40">
                 <tr>
-                  <th className="px-4 py-3 font-medium">File</th>
-                  <th className="px-4 py-3 font-medium">Student</th>
-                  <th className="px-4 py-3 font-medium">Variant</th>
-                  <th className="px-4 py-3 font-medium">Specs</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-5 py-3.5 font-semibold">File</th>
+                  <th className="px-4 py-3.5 font-semibold">Student</th>
+                  <th className="px-4 py-3.5 font-semibold">Variant</th>
+                  <th className="px-4 py-3.5 font-semibold">Specs</th>
+                  <th className="px-5 py-3.5 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                 {filteredUploads.map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
-                      <div className="flex items-center gap-2">
+                  <tr key={d.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                    <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-white">
+                      <div className="flex items-center gap-2.5">
                         {d.mimeType.startsWith('image/') ? (
-                          <FileImage className="w-4 h-4 text-blue-600 shrink-0" />
+                          <FileImage className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                         ) : (
-                          <FileText className="w-4 h-4 text-slate-500 shrink-0" />
+                          <FileText className="w-4 h-4 text-slate-400 shrink-0" />
                         )}
-                        <span className="truncate max-w-[220px]">{d.fileName}</span>
+                        <span className="truncate max-w-[240px]">{d.fileName}</span>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{studentLabel(d.studentId)}</td>
-                    <td className="px-4 py-3 capitalize text-slate-600 dark:text-slate-300">{d.variant}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{studentLabel(d.studentId)}</td>
+                    <td className="px-4 py-3.5 capitalize text-slate-600 dark:text-slate-300">{d.variant}</td>
+                    <td className="px-4 py-3.5 font-mono tabular-nums text-slate-500 dark:text-slate-400">
                       {d.width && d.height ? `${d.width}x${d.height}px · ` : ''}
                       {Math.ceil(d.sizeBytes / 1024)} KB
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
                         {d.mimeType.startsWith('image/') && d.variant === 'original' && (
                           <button
                             type="button"
                             onClick={() => setResizeTarget(d)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 rounded-md hover:bg-blue-100 whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 border border-blue-200/70 dark:border-blue-900/70 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 whitespace-nowrap transition-colors"
                           >
                             <SlidersHorizontal className="w-3 h-3" />
                             Resize
@@ -334,7 +343,7 @@ export function DocumentsView({
                         <button
                           type="button"
                           onClick={() => onPreviewFile(d)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-md hover:bg-slate-200 whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 whitespace-nowrap transition-colors"
                         >
                           <Eye className="w-3 h-3" />
                           Preview
@@ -342,7 +351,7 @@ export function DocumentsView({
                         <button
                           type="button"
                           onClick={() => void handleDownload(d.downloadUrl, d.fileName)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-white bg-blue-700 hover:bg-blue-800 rounded-md whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap transition-colors"
                         >
                           <Download className="w-3 h-3" />
                           Download
@@ -359,37 +368,43 @@ export function DocumentsView({
 
       {/* Downloaded Files & Verified Invoices */}
       {tab === 'downloads' && (
-        <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+        <div className="bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800/80 rounded-2xl shadow-xs overflow-x-auto">
           {filteredDownloads.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
-              No portal files or invoices downloaded yet. Instruct FLOW to generate and download a student portal invoice PDF.
+            <div className="p-12 text-center space-y-2">
+              <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-center mx-auto">
+                <FileText className="w-5 h-5 text-slate-400" />
+              </div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">No portal files downloaded yet</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Instruct FLOW to generate and download a student portal invoice PDF in the AI Workspace.
+              </p>
             </div>
           ) : (
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+              <thead className="border-b border-slate-200/80 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/40">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Downloaded File</th>
-                  <th className="px-4 py-3 font-medium">Student</th>
-                  <th className="px-4 py-3 font-medium">Category</th>
-                  <th className="px-4 py-3 font-medium">Size</th>
-                  <th className="px-4 py-3 font-medium">Captured</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
+                  <th className="px-5 py-3.5 font-semibold">Downloaded File</th>
+                  <th className="px-4 py-3.5 font-semibold">Student</th>
+                  <th className="px-4 py-3.5 font-semibold">Category</th>
+                  <th className="px-4 py-3.5 font-semibold">Size</th>
+                  <th className="px-4 py-3.5 font-semibold">Captured</th>
+                  <th className="px-5 py-3.5 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                 {filteredDownloads.map((f) => (
-                  <tr key={f.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                    <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{f.fileName}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{studentLabel(f.studentId)}</td>
-                    <td className="px-4 py-3 capitalize text-slate-600 dark:text-slate-300">{f.category.replace('_', ' ')}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-slate-500">{Math.ceil(f.sizeBytes / 1024)} KB</td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-slate-500">{formatTimestamp(f.createdAt)}</td>
-                    <td className="px-4 py-3 text-right">
+                  <tr key={f.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                    <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-white">{f.fileName}</td>
+                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{studentLabel(f.studentId)}</td>
+                    <td className="px-4 py-3.5 capitalize text-slate-600 dark:text-slate-300">{f.category.replace('_', ' ')}</td>
+                    <td className="px-4 py-3.5 font-mono tabular-nums text-slate-500">{Math.ceil(f.sizeBytes / 1024)} KB</td>
+                    <td className="px-4 py-3.5 font-mono tabular-nums text-slate-500">{formatTimestamp(f.createdAt)}</td>
+                    <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onPreviewFile(f)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-md"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg whitespace-nowrap transition-colors"
                         >
                           <Eye className="w-3 h-3" />
                           Preview
@@ -397,7 +412,7 @@ export function DocumentsView({
                         <button
                           type="button"
                           onClick={() => void handleDownload(f.downloadUrl, f.fileName)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-white bg-blue-700 hover:bg-blue-800 rounded-md"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap transition-colors"
                         >
                           <Download className="w-3 h-3" />
                           Download
@@ -416,33 +431,39 @@ export function DocumentsView({
       {tab === 'ocr' && (
         <div className="space-y-4">
           {filteredOcr.length === 0 ? (
-            <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
-              No OCR extractions yet. Upload an O’Level result, birth certificate, or JAMB slip to inspect extracted JSON fields.
+            <div className="bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800/80 rounded-2xl shadow-xs p-12 text-center space-y-2">
+              <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-center mx-auto">
+                <ScanText className="w-5 h-5 text-slate-400" />
+              </div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">No OCR extractions yet</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Upload an O’Level result, birth certificate, or JAMB slip to inspect and verify extracted structured fields.
+              </p>
             </div>
           ) : (
             filteredOcr.map((ext) => (
               <div
                 key={ext.id}
-                className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3"
+                className="bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800/80 rounded-2xl shadow-xs p-5 space-y-3.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs">
-                    <ScanText className="w-4 h-4 text-blue-600" />
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <ScanText className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     <span className="font-semibold text-slate-900 dark:text-white">{ext.documentType}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-slate-500">Confidence: {ext.confidence}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className={ext.verified ? 'text-emerald-600 font-medium' : 'text-amber-600'}>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className="text-slate-500 dark:text-slate-400 tabular-nums">Confidence: {ext.confidence}</span>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className={ext.verified ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-amber-600 dark:text-amber-400 font-medium'}>
                       {ext.verified ? 'Verified' : 'Needs Review'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {editingOcrId === ext.id ? (
                       <>
                         <button
                           type="button"
                           onClick={() => void handleSaveOcrCorrection(ext.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-md"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors whitespace-nowrap"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Save &amp; Verify
@@ -450,7 +471,7 @@ export function DocumentsView({
                         <button
                           type="button"
                           onClick={() => setEditingOcrId(null)}
-                          className="px-3 py-1 text-xs text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-md"
+                          className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
                         >
                           Cancel
                         </button>
@@ -462,7 +483,7 @@ export function DocumentsView({
                           setEditingOcrId(ext.id);
                           setOcrDraftJson(JSON.stringify(ext.extractedData || {}, null, 2));
                         }}
-                        className="px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-md hover:bg-slate-200"
+                        className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap"
                       >
                         Edit / Verify Fields
                       </button>
@@ -471,7 +492,7 @@ export function DocumentsView({
                 </div>
 
                 {ext.conflicts && ext.conflicts.length > 0 && (
-                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+                  <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-300">
                     Conflicts detected: {ext.conflicts.join(' | ')}
                   </div>
                 )}
@@ -481,10 +502,10 @@ export function DocumentsView({
                     rows={10}
                     value={ocrDraftJson}
                     onChange={(e) => setOcrDraftJson(e.target.value)}
-                    className="w-full font-mono text-xs p-3 bg-slate-50 dark:bg-[#0B1529] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+                    className="w-full font-mono text-xs p-3.5 bg-slate-50 dark:bg-[#091122] border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                   />
                 ) : (
-                  <pre className="text-xs font-mono bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-800 rounded-lg p-3 overflow-x-auto text-slate-700 dark:text-slate-300 max-h-60">
+                  <pre className="text-xs font-mono bg-slate-50 dark:bg-[#091122] border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5 overflow-x-auto text-slate-700 dark:text-slate-300 max-h-60">
                     {JSON.stringify(ext.extractedData || {}, null, 2)}
                   </pre>
                 )}
@@ -496,20 +517,23 @@ export function DocumentsView({
 
       {/* Custom Portal Image Preparation Modal */}
       {resizeTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" onClick={() => setResizeTarget(null)}>
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setResizeTarget(null)}
+        >
           <form
             onSubmit={handleRunResize}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-700 rounded-xl p-6 space-y-4"
+            className="w-full max-w-md bg-white dark:bg-[#0E1729] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-6 space-y-5"
           >
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">Prepare Image for Portal</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Creates a resized &amp; compressed copy of <strong>{resizeTarget.fileName}</strong> matching exact portal specifications while keeping the original file untouched.
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                Creates a resized &amp; compressed copy of <strong className="text-slate-700 dark:text-slate-200">{resizeTarget.fileName}</strong> matching portal specifications while keeping the original untouched.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1">
+            <div className="grid grid-cols-2 gap-3.5 text-xs">
+              <label className="space-y-1.5">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Width (px)</span>
                 <input
                   type="number"
@@ -517,10 +541,10 @@ export function DocumentsView({
                   max={2400}
                   value={resizeWidth}
                   onChange={(e) => setResizeWidth(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                  className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </label>
-              <label className="space-y-1">
+              <label className="space-y-1.5">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Height (px)</span>
                 <input
                   type="number"
@@ -528,10 +552,10 @@ export function DocumentsView({
                   max={2400}
                   value={resizeHeight}
                   onChange={(e) => setResizeHeight(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                  className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </label>
-              <label className="space-y-1">
+              <label className="space-y-1.5">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Max Size (KB)</span>
                 <input
                   type="number"
@@ -539,15 +563,15 @@ export function DocumentsView({
                   max={5000}
                   value={resizeKb}
                   onChange={(e) => setResizeKb(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                  className={`${INPUT_CLASS} font-mono tabular-nums`}
                 />
               </label>
-              <label className="space-y-1">
+              <label className="space-y-1.5">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Format</span>
                 <select
                   value={resizeFormat}
                   onChange={(e) => setResizeFormat(e.target.value as 'jpeg' | 'png' | 'webp')}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg"
+                  className={INPUT_CLASS}
                 >
                   <option value="jpeg">JPEG</option>
                   <option value="png">PNG</option>
@@ -555,18 +579,18 @@ export function DocumentsView({
                 </select>
               </label>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setResizeTarget(null)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-lg"
+                className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg disabled:opacity-50"
+                className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs disabled:opacity-50 transition-colors"
               >
                 {busy ? 'Processing...' : 'Generate Prepared Copy'}
               </button>

@@ -28,7 +28,7 @@ export function ApprovalCard({ approval, busy, onDecide, onPreviewScreenshot }: 
   const summaryEntries = approval.previewSummary ? Object.entries(approval.previewSummary) : [];
 
   return (
-    <div className="mt-3 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/25 p-4 space-y-3">
+    <div className="mt-3.5 rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 p-4 space-y-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
           {isPending ? (
@@ -50,7 +50,7 @@ export function ApprovalCard({ approval, busy, onDecide, onPreviewScreenshot }: 
           <button
             type="button"
             onClick={() => onPreviewScreenshot(approval.screenshotUrl!, `${approval.title}.png`)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#0E1729] border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 whitespace-nowrap transition-colors"
           >
             <Eye className="w-3.5 h-3.5" />
             Page Capture
@@ -60,21 +60,21 @@ export function ApprovalCard({ approval, busy, onDecide, onPreviewScreenshot }: 
 
       {/* Live Application / Page Data Preview Table */}
       {summaryEntries.length > 0 && (
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1B33] overflow-hidden">
+        <div className="rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#0E1729] overflow-hidden">
           <button
             type="button"
             onClick={() => setShowPreview((v) => !v)}
-            className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between"
+            className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between"
           >
             <span>Verified Portal Preview ({summaryEntries.length} fields)</span>
-            <span className="text-blue-700 dark:text-blue-400">{showPreview ? 'Hide' : 'Show'}</span>
+            <span className="text-blue-600 dark:text-blue-400 font-semibold">{showPreview ? 'Hide' : 'Show'}</span>
           </button>
           {showPreview && (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-56 overflow-y-auto">
               {summaryEntries.map(([k, v]) => (
-                <div key={k} className="grid grid-cols-3 gap-2 px-3 py-1.5 text-xs">
+                <div key={k} className="grid grid-cols-3 gap-2 px-3.5 py-2 text-xs">
                   <span className="text-slate-500 dark:text-slate-400 font-medium truncate">{k}</span>
-                  <span className="col-span-2 text-slate-900 dark:text-slate-100 break-words">{v}</span>
+                  <span className="col-span-2 text-slate-900 dark:text-slate-100 break-words font-mono text-[11px]">{v}</span>
                 </div>
               ))}
             </div>
@@ -83,7 +83,7 @@ export function ApprovalCard({ approval, busy, onDecide, onPreviewScreenshot }: 
       )}
 
       {isPending ? (
-        <div className="space-y-2.5 pt-1">
+        <div className="space-y-3 pt-0.5">
           {needsTextInput && (
             <input
               type="text"
@@ -94,7 +94,7 @@ export function ApprovalCard({ approval, busy, onDecide, onPreviewScreenshot }: 
                   ? 'Enter the missing information here before clicking Provide Information...'
                   : 'Optional correction or instruction for FLOW...'
               }
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0F1B33] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-[#091122] border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
             />
           )}
 
@@ -103,10 +103,10 @@ export function ApprovalCard({ approval, busy, onDecide, onPreviewScreenshot }: 
               const isCancel = /cancel|stop|no/i.test(opt);
               const isPrimary = idx === 0 || /approve|submit|yes|continue|provide/i.test(opt);
               const cls = isCancel
-                ? 'text-red-700 dark:text-red-300 bg-white dark:bg-slate-800 border border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/40'
+                ? 'text-red-700 dark:text-red-300 bg-white dark:bg-[#0E1729] border border-red-200 dark:border-red-900/80 hover:bg-red-50 dark:hover:bg-red-950/40'
                 : isPrimary
-                  ? 'text-white bg-blue-700 hover:bg-blue-800 border border-blue-700'
-                  : 'text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700';
+                  ? 'text-white bg-blue-600 hover:bg-blue-700 border border-blue-600 shadow-xs'
+                  : 'text-slate-800 dark:text-slate-200 bg-white dark:bg-[#0E1729] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800';
 
               return (
                 <button
@@ -123,7 +123,7 @@ export function ApprovalCard({ approval, busy, onDecide, onPreviewScreenshot }: 
                     }
                     onDecide(approval, opt, note.trim() || undefined);
                   }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 ${cls}`}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 ${cls}`}
                 >
                   {opt}
                 </button>

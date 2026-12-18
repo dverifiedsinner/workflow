@@ -14,11 +14,11 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn();
     }
 
     function isAdmin() {
-      return isVerified() && request.auth.token.email == 'nnachidesmondiq@gmail.com';
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email == 'nnachidesmondiq@gmail.com';
     }
 
     function isValidId(id) {
