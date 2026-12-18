@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   Eye,
@@ -11,10 +12,13 @@ import {
   MicOff,
   Paperclip,
   Plus,
+  RotateCcw,
   ScanText,
   Send,
   SlidersHorizontal,
+  Square,
   UserCheck,
+  X,
 } from 'lucide-react';
 import {
   addActivityLog,
@@ -26,6 +30,7 @@ import {
   extractDocumentServer,
   fetchAuthenticatedBlobUrl,
   formatTimestamp,
+  isAbortError,
   prepareImageServer,
   resolveApproval,
   resumeAgentStreamServer,
@@ -135,10 +140,18 @@ export function AIWorkspace({
 }: AIWorkspaceProps) {
   const [promptInput, setPromptInput] = useState('');
   const [targetUrlInput, setTargetUrlInput] = useState('');
+  const [activeBrowserUrl, setActiveBrowserUrl] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [running, setRunning] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [livePlanSteps, setLivePlanSteps] = useState<string[]>([]);
   const [liveEvents, setLiveEvents] = useState<AgentStreamProgress[]>([]);
+  const [lastRunError, setLastRunError] = useState<{
+    message: string;
+    instruction: string;
+    targetUrl: string;
+    isQuotaError: boolean;
+  } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [listening, setListening] = useState(false);
   const [browserExpanded, setBrowserExpanded] = useState(false);
@@ -146,6 +159,32 @@ export function AIWorkspace({
   const [stagedDocIds, setStagedDocIds] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!running) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  const handleStopExecution = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  };
 
   const activeWorkflow = useMemo(
     () => workflows.find((w) => w.id === activeWorkflowId) || null,
@@ -517,11 +556,18 @@ export function AIWorkspace({
 
   const handleSendInstruction = async (overrideText?: string, overrideUrl?: string) => {
     const text = (overrideText ?? promptInput).trim();
-    const url = (overrideUrl ?? targetUrlInput).trim();
+    const explicitUrl = (overrideUrl ?? targetUrlInput).trim();
+    const effectiveUrl = explicitUrl || activeBrowserUrl.trim();
     if (!text || running) return;
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setRunning(true);
+    setLastRunError(null);
     setPromptInput('');
+
+    let wfId = activeWorkflowId;
 
     try {
       // 1. Ensure conversation exists
@@ -529,21 +575,20 @@ export function AIWorkspace({
       if (!convId) {
         const createdConv = await createConversation(uid, text.slice(0, 60), {
           studentId: activeStudentId || undefined,
-          targetUrl: url || undefined,
+          targetUrl: effectiveUrl || undefined,
         });
         convId = createdConv.id;
         onSelectConversation(convId);
       }
 
       // 2. Ensure workflow exists (or continue existing active workflow)
-      let wfId = activeWorkflowId;
       if (!wfId) {
         const wf = await createWorkflow(uid, {
           studentId: activeStudentId || undefined,
           conversationId: convId,
           title: text.slice(0, 72),
           instruction: text,
-          targetUrl: url || undefined,
+          targetUrl: effectiveUrl || undefined,
           state: 'understanding_request',
           currentStage: 'Understanding Request',
           stages: DEFAULT_UNIVERSITY_STAGES,
@@ -565,7 +610,7 @@ export function AIWorkspace({
       });
       await updateConversation(convId, {
         activeWorkflowId: wfId,
-        targetUrl: url || undefined,
+        targetUrl: effectiveUrl || undefined,
         lastMessagePreview: text.slice(0, 140),
       });
       await onRefreshData();
@@ -597,13 +642,16 @@ export function AIWorkspace({
         if (ev.type === 'session' && ev.sessionId) {
           onSessionChange(ev.sessionId);
         }
+        if (ev.url) {
+          setActiveBrowserUrl(ev.url);
+        }
         setLiveEvents((prev) => [...prev.slice(-24), ev]);
       };
 
       const result = await runAgentStreamServer(
         {
           instruction: text,
-          targetUrl: url,
+          targetUrl: effectiveUrl,
           sessionId: activeSessionId || activeWorkflow?.browserSessionId,
           workflowId: wfId,
           cdpUrl: selectedCdpUrl || undefined,
@@ -623,18 +671,36 @@ export function AIWorkspace({
           autonomyMode: userProfile?.autonomyMode || 'balanced',
           conversationHistory: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
         },
-        handleLiveProgress
+        handleLiveProgress,
+        controller.signal
       );
 
       setStagedDocIds([]);
       await persistAgentResult(result, convId, wfId, activeStudentId || undefined);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Agent execution error.';
-      onNotify(msg, 'error');
-      if (activeWorkflowId) {
-        await updateWorkflow(activeWorkflowId, { state: 'failed', lastError: msg }).catch(() => undefined);
+      if (isAbortError(err) || controller.signal.aborted) {
+        onNotify('Automation stopped.', 'info');
+        if (wfId) {
+          await updateWorkflow(wfId, { state: 'paused', currentStage: 'Stopped by user' }).catch(() => undefined);
+        }
+      } else {
+        const msg = err instanceof Error ? err.message : 'Agent execution error.';
+        const isQuotaError = /429|quota|rate limit|api key|limit reached|resource_exhausted/i.test(msg);
+        setLastRunError({
+          message: msg,
+          instruction: text,
+          targetUrl: effectiveUrl,
+          isQuotaError,
+        });
+        onNotify(msg, 'error');
+        if (wfId) {
+          await updateWorkflow(wfId, { state: 'failed', lastError: msg }).catch(() => undefined);
+        }
       }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setRunning(false);
       setLivePlanSteps([]);
       setLiveEvents([]);
@@ -643,9 +709,17 @@ export function AIWorkspace({
 
   const handleApprovalDecision = async (approval: ApprovalRecord, decision: string, note?: string) => {
     if (running) return;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setRunning(true);
+    setLastRunError(null);
     setLivePlanSteps([]);
     setLiveEvents([]);
+
+    const resumeInstruction = activeWorkflow?.instruction || `Resume workflow after ${decision}`;
+    const resumeTargetUrl = activeWorkflow?.targetUrl || targetUrlInput || activeBrowserUrl;
+
     try {
       const isCancel = /^cancel$/i.test(decision.trim());
       await resolveApproval(approval.id, decision, note, isCancel);
@@ -677,11 +751,11 @@ export function AIWorkspace({
 
       const result = await resumeAgentStreamServer(
         {
-          instruction: activeWorkflow?.instruction || `Resume workflow after ${decision}`,
+          instruction: resumeInstruction,
           decision,
           note,
           approvalType: approval.approvalType,
-          targetUrl: activeWorkflow?.targetUrl || targetUrlInput,
+          targetUrl: resumeTargetUrl,
           sessionId: activeSessionId || activeWorkflow?.browserSessionId,
           workflowId: approval.workflowId,
           cdpUrl: selectedCdpUrl || undefined,
@@ -703,8 +777,10 @@ export function AIWorkspace({
         },
         (ev) => {
           if (ev.type === 'session' && ev.sessionId) onSessionChange(ev.sessionId);
+          if (ev.url) setActiveBrowserUrl(ev.url);
           setLiveEvents((prev) => [...prev.slice(-24), ev]);
-        }
+        },
+        controller.signal
       );
 
       if (convId) {
@@ -712,8 +788,23 @@ export function AIWorkspace({
       }
       onNotify(`Workflow resumed (${decision}).`, 'success');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to resume workflow.', 'error');
+      if (isAbortError(err) || controller.signal.aborted) {
+        onNotify('Automation stopped.', 'info');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Failed to resume workflow.';
+        const isQuotaError = /429|quota|rate limit|api key|limit reached|resource_exhausted/i.test(msg);
+        setLastRunError({
+          message: msg,
+          instruction: resumeInstruction,
+          targetUrl: resumeTargetUrl,
+          isQuotaError,
+        });
+        onNotify(msg, 'error');
+      }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setRunning(false);
       setLivePlanSteps([]);
       setLiveEvents([]);
@@ -806,7 +897,10 @@ export function AIWorkspace({
 
               <button
                 type="button"
-                onClick={onNewTask}
+                onClick={() => {
+                  setLastRunError(null);
+                  onNewTask();
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -841,7 +935,7 @@ export function AIWorkspace({
 
           {/* Conversation Transcript */}
           <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-5">
-            {messages.length === 0 && !running ? (
+            {messages.length === 0 && !running && !lastRunError ? (
               <div className="max-w-2xl mx-auto py-6 space-y-7">
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
@@ -1016,12 +1110,24 @@ export function AIWorkspace({
 
                 {running && (
                   <div className="rounded-2xl bg-white dark:bg-[#0E1729] border border-blue-200/90 dark:border-blue-900/70 p-4 space-y-3 shadow-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white min-w-0">
                         <Loader2 className="w-4 h-4 text-blue-600 dark:text-blue-400 animate-spin shrink-0" />
                         <span>Live Execution in Progress</span>
                       </div>
-                      <span className="text-[11px] font-mono text-blue-600 dark:text-blue-400">Real-Time Stream</span>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                          {elapsedSec}s
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleStopExecution}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/80 rounded-lg hover:bg-red-100 dark:hover:bg-red-950/70 transition-colors whitespace-nowrap"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                          Stop
+                        </button>
+                      </div>
                     </div>
 
                     {livePlanSteps.length > 0 && (
@@ -1041,7 +1147,7 @@ export function AIWorkspace({
                     <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5 max-h-48 overflow-y-auto">
                       {liveEvents.length === 0 ? (
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Initializing real-time workflow and connecting to live browser...
+                          Connecting to Live Browser and dispatching first command...
                         </p>
                       ) : (
                         liveEvents.map((ev, idx) => (
@@ -1074,6 +1180,60 @@ export function AIWorkspace({
                           </div>
                         ))
                       )}
+                    </div>
+                  </div>
+                )}
+
+                {!running && lastRunError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl bg-red-50/90 dark:bg-red-950/30 border border-red-200 dark:border-red-900/70 p-4 space-y-3 shadow-xs"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 mt-0.5 shrink-0" />
+                        <div className="space-y-1 min-w-0">
+                          <div className="text-xs font-semibold text-red-900 dark:text-red-200">
+                            Automation Interrupted
+                          </div>
+                          <p className="text-xs text-red-800 dark:text-red-300 leading-relaxed break-words">
+                            {lastRunError.message}
+                          </p>
+                          <p className="text-[11px] text-red-700/80 dark:text-red-300/80 leading-relaxed">
+                            {lastRunError.isQuotaError
+                              ? 'Tip: Attach a billing-enabled Gemini API key in Settings > Secrets for higher daily quota, or click Retry to try again.'
+                              : 'Tip: You can click Retry below, or use Manual Takeover in the Live Browser panel to complete any CAPTCHA or login step.'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLastRunError(null)}
+                        aria-label="Dismiss error"
+                        className="p-1 rounded-lg text-red-600/80 hover:text-red-900 dark:text-red-400 dark:hover:text-red-200 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const { instruction, targetUrl } = lastRunError;
+                          void handleSendInstruction(instruction, targetUrl);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Retry Instruction
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLastRunError(null)}
+                        className="px-3 py-1.5 text-xs font-medium text-red-800 dark:text-red-200 bg-white dark:bg-red-950/60 border border-red-200 dark:border-red-800/80 hover:bg-red-50 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        Dismiss
+                      </button>
                     </div>
                   </div>
                 )}
@@ -1228,14 +1388,25 @@ export function AIWorkspace({
                 className="flex-1 resize-none px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-[#091122] border border-slate-200 dark:border-slate-700/90 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-colors"
               />
 
-              <button
-                type="submit"
-                disabled={running || !promptInput.trim()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-              >
-                {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                Run
-              </button>
+              {running ? (
+                <button
+                  type="button"
+                  onClick={handleStopExecution}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!promptInput.trim()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" />
+                  Run
+                </button>
+              )}
             </form>
           </div>
         </div>
@@ -1253,8 +1424,10 @@ export function AIWorkspace({
           <LiveBrowserPanel
             sessionId={activeSessionId}
             activeWorkflow={activeWorkflow}
+            onUrlChange={setActiveBrowserUrl}
             onSessionStarted={(sid, url, title) => {
               onSessionChange(sid);
+              setActiveBrowserUrl(url);
               void upsertBrowserSessionRecord(
                 uid,
                 sid,
@@ -1272,6 +1445,7 @@ export function AIWorkspace({
               if (activeSessionId) {
                 void upsertBrowserSessionRecord(uid, activeSessionId, { status: 'closed' });
               }
+              setActiveBrowserUrl('');
               onSessionChange(null);
             }}
             onDownloadDetected={async (dl) => {

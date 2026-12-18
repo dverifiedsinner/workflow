@@ -24,6 +24,7 @@ interface LiveBrowserPanelProps {
   activeWorkflow: WorkflowRecord | null;
   onSessionStarted: (sessionId: string, url: string, title: string) => void;
   onSessionStopped: () => void;
+  onUrlChange?: (url: string) => void;
   onDownloadDetected?: (dl: {
     fileName: string;
     storedName: string;
@@ -59,6 +60,7 @@ export function LiveBrowserPanel({
   activeWorkflow,
   onSessionStarted,
   onSessionStopped,
+  onUrlChange,
   onDownloadDetected,
   onNotify,
   allowedDomains,
@@ -83,6 +85,8 @@ export function LiveBrowserPanel({
   const [wsState, setWsState] = useState<'disconnected' | 'connected' | 'reconnecting'>('disconnected');
   const [showActions, setShowActions] = useState(true);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const onUrlChangeRef = useRef(onUrlChange);
+  onUrlChangeRef.current = onUrlChange;
 
   useEffect(() => {
     if (!sessionId) {
@@ -139,6 +143,7 @@ export function LiveBrowserPanel({
             if (msg.url) {
               setCurrentUrl(msg.url);
               setUrlInput(msg.url);
+              onUrlChangeRef.current?.(msg.url);
             }
             if (msg.title) setPageTitle(msg.title);
             if (msg.status) setStatus(msg.status);
@@ -207,6 +212,7 @@ export function LiveBrowserPanel({
       setCurrentUrl(created.url);
       setUrlInput(created.url);
       setPageTitle(created.title);
+      onUrlChangeRef.current?.(created.url);
       onSessionStarted(created.sessionId, created.url, created.title);
       onNotify(`Live browser connected to ${created.title || created.url}`, 'success');
     } catch (err) {
@@ -225,9 +231,11 @@ export function LiveBrowserPanel({
       if (res.url) {
         setCurrentUrl(res.url);
         setUrlInput(res.url);
+        onUrlChangeRef.current?.(res.url);
       }
       if (res.title) setPageTitle(res.title);
       if (action === 'stop' || action === 'close') {
+        onUrlChangeRef.current?.('');
         onSessionStopped();
         setFrameSrc(null);
         setStatus('closed');

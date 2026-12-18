@@ -825,93 +825,175 @@ export interface AgentStreamProgress {
   timestamp: string;
 }
 
+export function isAbortError(err: unknown): boolean {
+  if (!err) return false;
+  if (err instanceof DOMException && err.name === 'AbortError') return true;
+  if (err instanceof Error && err.name === 'AbortError') return true;
+  return false;
+}
+
 async function streamAgentEndpoint(
   endpoint: string,
   payload: Record<string, unknown>,
-  onProgress?: (ev: AgentStreamProgress) => void
+  onProgress?: (ev: AgentStreamProgress) => void,
+  signal?: AbortSignal
 ): Promise<AgentApiResponse> {
   const token = await getAuthToken();
-  const resp = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-    },
-    body: JSON.stringify(payload),
-  });
 
-  if (!resp.ok) {
-    const text = await resp.text();
-    let msg = `Request failed (${resp.status})`;
-    try {
-      const parsed = JSON.parse(text) as { error?: string };
-      if (parsed.error) msg = parsed.error;
-    } catch {
-      if (text) msg = text;
-    }
-    throw new Error(msg);
-  }
+  const internalController = new AbortController();
+  let abortedByUser = false;
+  let timedOutReason: string | null = null;
 
-  if (!resp.body) {
-    throw new Error('Streaming response unavailable.');
-  }
-
-  const reader = resp.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let finalResult: AgentApiResponse | null = null;
-  let streamError: string | null = null;
-
-  const processBlock = (block: string) => {
-    const lines = block.split('\n');
-    let eventName = 'message';
-    const dataLines: string[] = [];
-    for (const line of lines) {
-      if (line.startsWith('event:')) {
-        eventName = line.slice(6).trim();
-      } else if (line.startsWith('data:')) {
-        dataLines.push(line.slice(5).trim());
-      }
-    }
-    if (dataLines.length === 0) return;
-    const rawData = dataLines.join('\n');
-    try {
-      const parsed = JSON.parse(rawData);
-      if (eventName === 'progress' && onProgress) {
-        onProgress(parsed as AgentStreamProgress);
-      } else if (eventName === 'complete') {
-        finalResult = parsed as AgentApiResponse;
-      } else if (eventName === 'error') {
-        streamError = (parsed as { error?: string })?.error || 'Live agent stream failed.';
-      }
-    } catch {
-      // ignore non-JSON keepalive frames
-    }
+  const onExternalAbort = () => {
+    abortedByUser = true;
+    internalController.abort();
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx: number;
-    while ((idx = buffer.indexOf('\n\n')) !== -1) {
-      const block = buffer.slice(0, idx).trim();
-      buffer = buffer.slice(idx + 2);
-      if (block) processBlock(block);
+  if (signal) {
+    if (signal.aborted) {
+      const abortErr = new Error('Automation stopped.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
     }
-  }
-  if (buffer.trim()) {
-    processBlock(buffer.trim());
+    signal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  if (streamError) {
-    throw new Error(streamError);
+  let readTimeout: ReturnType<typeof setTimeout> | null = null;
+  let progressTimeout: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimers = () => {
+    if (readTimeout) clearTimeout(readTimeout);
+    if (progressTimeout) clearTimeout(progressTimeout);
+    readTimeout = null;
+    progressTimeout = null;
+  };
+
+  const resetReadTimer = () => {
+    if (readTimeout) clearTimeout(readTimeout);
+    readTimeout = setTimeout(() => {
+      timedOutReason = 'The automation server stopped responding. Click Retry to run again.';
+      internalController.abort();
+    }, 45_000);
+  };
+
+  const resetProgressTimer = () => {
+    if (progressTimeout) clearTimeout(progressTimeout);
+    progressTimeout = setTimeout(() => {
+      timedOutReason = 'The AI model took too long to respond without progress. Click Retry to try again.';
+      internalController.abort();
+    }, 90_000);
+  };
+
+  resetReadTimer();
+  resetProgressTimer();
+
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify(payload),
+      signal: internalController.signal,
+    });
+
+    if (!resp.ok) {
+      const text = await resp.text();
+      let msg = `Request failed (${resp.status})`;
+      try {
+        const parsed = JSON.parse(text) as { error?: string };
+        if (parsed.error) msg = parsed.error;
+      } catch {
+        if (text) msg = text;
+      }
+      throw new Error(msg);
+    }
+
+    if (!resp.body) {
+      throw new Error('Streaming response unavailable.');
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult: AgentApiResponse | null = null;
+    let streamError: string | null = null;
+
+    const processBlock = (block: string) => {
+      const lines = block.split('\n');
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const line of lines) {
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+      const rawData = dataLines.join('\n');
+      try {
+        const parsed = JSON.parse(rawData);
+        if (eventName === 'progress') {
+          resetProgressTimer();
+          if (onProgress) onProgress(parsed as AgentStreamProgress);
+        } else if (eventName === 'complete') {
+          resetProgressTimer();
+          finalResult = parsed as AgentApiResponse;
+        } else if (eventName === 'error') {
+          resetProgressTimer();
+          streamError = (parsed as { error?: string })?.error || 'Live agent stream failed.';
+        }
+      } catch {
+        // ignore non-JSON keepalive frames
+      }
+    };
+
+    try {
+      while (true) {
+        resetReadTimer();
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buffer.indexOf('\n\n')) !== -1) {
+          const block = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 2);
+          if (block) processBlock(block);
+        }
+      }
+      if (buffer.trim()) {
+        processBlock(buffer.trim());
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    if (streamError) {
+      throw new Error(streamError);
+    }
+    if (!finalResult) {
+      throw new Error('Live stream ended before completing the workflow turn.');
+    }
+    return finalResult;
+  } catch (err) {
+    if (abortedByUser || signal?.aborted) {
+      const abortErr = new Error('Automation stopped.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    if (timedOutReason) {
+      throw new Error(timedOutReason);
+    }
+    throw err;
+  } finally {
+    clearTimers();
+    if (signal) {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
   }
-  if (!finalResult) {
-    throw new Error('Live stream ended before completing the workflow turn.');
-  }
-  return finalResult;
 }
 
 export async function runAgentServer(payload: Record<string, unknown>) {
@@ -920,9 +1002,10 @@ export async function runAgentServer(payload: Record<string, unknown>) {
 
 export async function runAgentStreamServer(
   payload: Record<string, unknown>,
-  onProgress?: (ev: AgentStreamProgress) => void
+  onProgress?: (ev: AgentStreamProgress) => void,
+  signal?: AbortSignal
 ) {
-  return streamAgentEndpoint('/api/agent/run-stream', payload, onProgress);
+  return streamAgentEndpoint('/api/agent/run-stream', payload, onProgress, signal);
 }
 
 export async function resumeAgentServer(payload: Record<string, unknown>) {
@@ -931,9 +1014,10 @@ export async function resumeAgentServer(payload: Record<string, unknown>) {
 
 export async function resumeAgentStreamServer(
   payload: Record<string, unknown>,
-  onProgress?: (ev: AgentStreamProgress) => void
+  onProgress?: (ev: AgentStreamProgress) => void,
+  signal?: AbortSignal
 ) {
-  return streamAgentEndpoint('/api/agent/resume-stream', payload, onProgress);
+  return streamAgentEndpoint('/api/agent/resume-stream', payload, onProgress, signal);
 }
 
 export async function testCdpConnectionServer(cdpUrl: string) {

@@ -6,6 +6,7 @@ import path from 'path';
 import { WebSocketServer } from 'ws';
 import { browserEngine } from './server/browserEngine.ts';
 import {
+  AgentAbortedError,
   extractDocumentWithGemini,
   runFlowAgent,
   type AgentProgressEvent,
@@ -398,9 +399,15 @@ async function startServer() {
     }
 
     const sendEvent = initSse(res);
+    const abortController = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
     const keepAlive = setInterval(() => {
       if (!res.writableEnded) res.write(': ping\n\n');
-    }, 12_000);
+    }, 10_000);
 
     try {
       const result = await runFlowAgent({
@@ -417,13 +424,16 @@ async function startServer() {
         allowedDomains: Array.isArray(allowedDomains) ? allowedDomains : undefined,
         autonomyMode,
         conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+        abortSignal: abortController.signal,
         onProgress: (ev: AgentProgressEvent) => sendEvent('progress', ev),
       });
       sendEvent('complete', result);
     } catch (err) {
-      sendEvent('error', {
-        error: err instanceof Error ? err.message : 'FLOW live execution failed.',
-      });
+      if (!(err instanceof AgentAbortedError) && !abortController.signal.aborted) {
+        sendEvent('error', {
+          error: err instanceof Error ? err.message : 'FLOW live execution failed.',
+        });
+      }
     } finally {
       clearInterval(keepAlive);
       if (!res.writableEnded) res.end();
@@ -529,9 +539,15 @@ async function startServer() {
     } = req.body || {};
 
     const sendEvent = initSse(res);
+    const abortController = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
     const keepAlive = setInterval(() => {
       if (!res.writableEnded) res.write(': ping\n\n');
-    }, 12_000);
+    }, 10_000);
 
     try {
       if (decision && /^cancel$/i.test(String(decision).trim())) {
@@ -579,13 +595,16 @@ async function startServer() {
           note: typeof note === 'string' ? note : undefined,
           approvalType: typeof approvalType === 'string' ? approvalType : undefined,
         },
+        abortSignal: abortController.signal,
         onProgress: (ev: AgentProgressEvent) => sendEvent('progress', ev),
       });
       sendEvent('complete', result);
     } catch (err) {
-      sendEvent('error', {
-        error: err instanceof Error ? err.message : 'Failed to resume live workflow.',
-      });
+      if (!(err instanceof AgentAbortedError) && !abortController.signal.aborted) {
+        sendEvent('error', {
+          error: err instanceof Error ? err.message : 'Failed to resume live workflow.',
+        });
+      }
     } finally {
       clearInterval(keepAlive);
       if (!res.writableEnded) res.end();
