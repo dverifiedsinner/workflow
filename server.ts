@@ -8,11 +8,11 @@ import { browserEngine } from './server/browserEngine.ts';
 import {
   extractDocumentWithGemini,
   runFlowAgent,
+  type AgentProgressEvent,
   type EncryptedCredentialInput,
   type StudentContextInput,
   type UploadedDocContext,
 } from './server/geminiAgent.ts';
-import { createSandboxPortalRouter } from './server/sandboxPortal.ts';
 import {
   encryptSecret,
   requireAuth,
@@ -44,12 +44,28 @@ async function startServer() {
     limits: { fileSize: 15 * 1024 * 1024, files: 10 },
   });
 
-  // Built-in Authorized University Sandbox Portal (for live Playwright verification & testing)
-  app.use('/sandbox-portal', createSandboxPortalRouter());
-
   // Public health endpoint
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'FLOW', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      service: 'FLOW',
+      mode: 'live',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Test connectivity to an external or tunneled Chrome CDP endpoint
+  app.post('/api/integrations/test-cdp', requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const cdpUrl = String(req.body?.cdpUrl || '').trim();
+      const result = await browserEngine.testCdpConnection(cdpUrl);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to connect to Chrome CDP endpoint.',
+      });
+    }
   });
 
   // Encrypt portal password server-side using AES-256-GCM before storing ciphertext in Firestore
@@ -195,11 +211,16 @@ async function startServer() {
         allowedDomains: Array.isArray(allowedDomains) ? allowedDomains : undefined,
         cdpUrl: typeof cdpUrl === 'string' ? cdpUrl : undefined,
       });
-      let navInfo = { url: 'about:blank', title: 'New Browser Session' };
+      let navInfo = { url: 'about:blank', title: 'New Live Browser Session' };
       if (typeof initialUrl === 'string' && initialUrl.trim()) {
         navInfo = await browserEngine.openWebsite(created.sessionId, ownerId, initialUrl.trim());
       }
-      res.json({ sessionId: created.sessionId, status: created.status, ...navInfo });
+      res.json({
+        sessionId: created.sessionId,
+        status: created.status,
+        runtimeMode: created.runtimeMode,
+        ...navInfo,
+      });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to start browser session.' });
     }
@@ -291,7 +312,21 @@ async function startServer() {
     }
   });
 
-  // Main Gemini Agent Execution Endpoint
+  // Helper for SSE real-time streaming agent responses
+  const initSse = (res: express.Response) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    return (event: string, data: unknown) => {
+      if (!res.writableEnded) {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
+    };
+  };
+
+  // Main Gemini Agent Execution Endpoint (JSON)
   app.post('/api/agent/run', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const ownerId = req.user!.uid;
@@ -300,6 +335,7 @@ async function startServer() {
         targetUrl,
         sessionId,
         workflowId,
+        cdpUrl,
         student,
         uploadedDocs,
         extractedInfo,
@@ -320,6 +356,7 @@ async function startServer() {
         targetUrl: typeof targetUrl === 'string' ? targetUrl : undefined,
         sessionId: typeof sessionId === 'string' ? sessionId : undefined,
         workflowId: typeof workflowId === 'string' ? workflowId : undefined,
+        cdpUrl: typeof cdpUrl === 'string' ? cdpUrl : undefined,
         student: student as StudentContextInput | undefined,
         uploadedDocs: Array.isArray(uploadedDocs) ? (uploadedDocs as UploadedDocContext[]) : [],
         extractedInfo: Array.isArray(extractedInfo) ? extractedInfo : [],
@@ -337,7 +374,63 @@ async function startServer() {
     }
   });
 
-  // Resume Paused Workflow After Human Approval Decision
+  // Real-Time Streaming Agent Execution Endpoint (SSE)
+  app.post('/api/agent/run-stream', requireAuth, async (req: AuthedRequest, res) => {
+    const ownerId = req.user!.uid;
+    const {
+      instruction,
+      targetUrl,
+      sessionId,
+      workflowId,
+      cdpUrl,
+      student,
+      uploadedDocs,
+      extractedInfo,
+      credentials,
+      allowedDomains,
+      autonomyMode,
+      conversationHistory,
+    } = req.body || {};
+
+    if (!instruction || !String(instruction).trim()) {
+      res.status(400).json({ error: 'Instruction is required.' });
+      return;
+    }
+
+    const sendEvent = initSse(res);
+    const keepAlive = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 12_000);
+
+    try {
+      const result = await runFlowAgent({
+        ownerId,
+        instruction: String(instruction),
+        targetUrl: typeof targetUrl === 'string' ? targetUrl : undefined,
+        sessionId: typeof sessionId === 'string' ? sessionId : undefined,
+        workflowId: typeof workflowId === 'string' ? workflowId : undefined,
+        cdpUrl: typeof cdpUrl === 'string' ? cdpUrl : undefined,
+        student: student as StudentContextInput | undefined,
+        uploadedDocs: Array.isArray(uploadedDocs) ? (uploadedDocs as UploadedDocContext[]) : [],
+        extractedInfo: Array.isArray(extractedInfo) ? extractedInfo : [],
+        credentials: Array.isArray(credentials) ? (credentials as EncryptedCredentialInput[]) : [],
+        allowedDomains: Array.isArray(allowedDomains) ? allowedDomains : undefined,
+        autonomyMode,
+        conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+        onProgress: (ev: AgentProgressEvent) => sendEvent('progress', ev),
+      });
+      sendEvent('complete', result);
+    } catch (err) {
+      sendEvent('error', {
+        error: err instanceof Error ? err.message : 'FLOW live execution failed.',
+      });
+    } finally {
+      clearInterval(keepAlive);
+      if (!res.writableEnded) res.end();
+    }
+  });
+
+  // Resume Paused Workflow After Human Approval Decision (JSON)
   app.post('/api/agent/resume', requireAuth, async (req: AuthedRequest, res) => {
     try {
       const ownerId = req.user!.uid;
@@ -349,6 +442,7 @@ async function startServer() {
         targetUrl,
         sessionId,
         workflowId,
+        cdpUrl,
         student,
         uploadedDocs,
         extractedInfo,
@@ -390,6 +484,7 @@ async function startServer() {
         targetUrl: typeof targetUrl === 'string' ? targetUrl : undefined,
         sessionId: typeof sessionId === 'string' ? sessionId : undefined,
         workflowId: typeof workflowId === 'string' ? workflowId : undefined,
+        cdpUrl: typeof cdpUrl === 'string' ? cdpUrl : undefined,
         student: student as StudentContextInput | undefined,
         uploadedDocs: Array.isArray(uploadedDocs) ? (uploadedDocs as UploadedDocContext[]) : [],
         extractedInfo: Array.isArray(extractedInfo) ? extractedInfo : [],
@@ -412,11 +507,103 @@ async function startServer() {
     }
   });
 
-  // Frontend serving (Vite middleware in dev, dist/ in production)
+  // Real-Time Streaming Resume Endpoint (SSE)
+  app.post('/api/agent/resume-stream', requireAuth, async (req: AuthedRequest, res) => {
+    const ownerId = req.user!.uid;
+    const {
+      instruction,
+      decision,
+      note,
+      approvalType,
+      targetUrl,
+      sessionId,
+      workflowId,
+      cdpUrl,
+      student,
+      uploadedDocs,
+      extractedInfo,
+      credentials,
+      allowedDomains,
+      autonomyMode,
+      conversationHistory,
+    } = req.body || {};
+
+    const sendEvent = initSse(res);
+    const keepAlive = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 12_000);
+
+    try {
+      if (decision && /^cancel$/i.test(String(decision).trim())) {
+        sendEvent('complete', {
+          reply: 'Workflow cancelled at your request. No irreversible action was taken.',
+          workflowState: 'cancelled',
+          currentStage: 'Cancelled',
+          planSteps: [],
+          workflowTitle: 'Cancelled Workflow',
+          targetUrl: targetUrl || '',
+          sessionId,
+          extractedStudent: student || {},
+          toolTrace: [],
+          processedImages: [],
+          downloadedFiles: [],
+          missingFields: [],
+        });
+        return;
+      }
+
+      if (sessionId) {
+        try {
+          browserEngine.setSessionStatus(String(sessionId), ownerId, 'active');
+        } catch {
+          // session may be recreated if expired
+        }
+      }
+
+      const result = await runFlowAgent({
+        ownerId,
+        instruction: String(instruction || `Resume workflow after decision: ${decision}`),
+        targetUrl: typeof targetUrl === 'string' ? targetUrl : undefined,
+        sessionId: typeof sessionId === 'string' ? sessionId : undefined,
+        workflowId: typeof workflowId === 'string' ? workflowId : undefined,
+        cdpUrl: typeof cdpUrl === 'string' ? cdpUrl : undefined,
+        student: student as StudentContextInput | undefined,
+        uploadedDocs: Array.isArray(uploadedDocs) ? (uploadedDocs as UploadedDocContext[]) : [],
+        extractedInfo: Array.isArray(extractedInfo) ? extractedInfo : [],
+        credentials: Array.isArray(credentials) ? (credentials as EncryptedCredentialInput[]) : [],
+        allowedDomains: Array.isArray(allowedDomains) ? allowedDomains : undefined,
+        autonomyMode,
+        conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+        resumeDecision: {
+          decision: String(decision || 'Approve'),
+          note: typeof note === 'string' ? note : undefined,
+          approvalType: typeof approvalType === 'string' ? approvalType : undefined,
+        },
+        onProgress: (ev: AgentProgressEvent) => sendEvent('progress', ev),
+      });
+      sendEvent('complete', result);
+    } catch (err) {
+      sendEvent('error', {
+        error: err instanceof Error ? err.message : 'Failed to resume live workflow.',
+      });
+    } finally {
+      clearInterval(keepAlive);
+      if (!res.writableEnded) res.end();
+    }
+  });
+
+  const server = http.createServer(app);
+
+  // Frontend serving (Vite middleware in dev with HMR & Vite WS disabled for Cloud Run proxy reliability, dist/ in production)
   if (!isProduction) {
+    process.env.DISABLE_HMR = 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -428,15 +615,13 @@ async function startServer() {
     });
   }
 
-  const server = http.createServer(app);
-
   // Real-time WebSocket endpoint for Live Browser Viewport streaming (/ws/browser)
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', async (request, socket, head) => {
     try {
       const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
       if (reqUrl.pathname !== '/ws/browser') {
-        socket.destroy();
+        // Leave non-FLOW upgrade requests (such as Vite's /vite-hmr) for other upgrade listeners
         return;
       }
       const token = reqUrl.searchParams.get('token') || '';

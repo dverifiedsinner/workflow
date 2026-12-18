@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import dns from 'dns';
 import fs from 'fs';
 import path from 'path';
 import type { Request, Response, NextFunction } from 'express';
@@ -137,28 +138,21 @@ export function resolveConfinedPath(baseDir: string, unsafeFileName: string): st
   return resolved;
 }
 
-function isPrivateIpOrHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  if (
-    lower === 'localhost' ||
-    lower === '127.0.0.1' ||
-    lower === '::1' ||
-    lower === '0.0.0.0' ||
-    lower.endsWith('.local') ||
-    lower.endsWith('.internal') ||
-    lower === 'metadata.google.internal'
-  ) {
+function isPrivateIpAddress(ip: string): boolean {
+  const lower = ip.toLowerCase().replace(/^\[|\]$/g, '');
+  if (lower === '::1' || lower === '::' || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:')) {
     return true;
   }
-
-  // IPv4 private / link-local / cloud metadata ranges
-  const ipv4Match = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  // IPv4-mapped IPv6 e.g. ::ffff:127.0.0.1
+  const v4 = lower.startsWith('::ffff:') ? lower.slice(7) : lower;
+  const ipv4Match = v4.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4Match) {
     const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
     if (
       a === 10 ||
       a === 127 ||
       a === 0 ||
+      (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168)
@@ -169,22 +163,31 @@ function isPrivateIpOrHost(hostname: string): boolean {
   return false;
 }
 
+function isPrivateIpOrHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    lower === 'localhost' ||
+    lower === '127.0.0.1' ||
+    lower === '::1' ||
+    lower === '0.0.0.0' ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal') ||
+    lower.endsWith('.localhost') ||
+    lower === 'metadata.google.internal' ||
+    lower === 'metadata'
+  ) {
+    return true;
+  }
+  return isPrivateIpAddress(lower);
+}
+
 export function validateNavigationUrl(
   rawUrl: string,
   allowedDomains?: string[]
-): { ok: true; normalizedUrl: string; isSandbox: boolean } | { ok: false; reason: string } {
+): { ok: true; normalizedUrl: string; hostname: string } | { ok: false; reason: string } {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) {
-    return { ok: false, reason: 'URL cannot be empty.' };
-  }
-
-  // Allow shorthand relative path to the built-in University Sandbox Portal
-  if (trimmed.startsWith('/sandbox-portal')) {
-    return {
-      ok: true,
-      normalizedUrl: `http://127.0.0.1:3000${trimmed}`,
-      isSandbox: true,
-    };
+    return { ok: false, reason: 'Please enter a valid public website URL (e.g. https://portal.university.edu).' };
   }
 
   let withProtocol = trimmed;
@@ -196,38 +199,19 @@ export function validateNavigationUrl(
   try {
     parsed = new URL(withProtocol);
   } catch {
-    return { ok: false, reason: 'Malformed URL format.' };
+    return { ok: false, reason: 'Malformed URL format. Enter a full website address such as https://example.edu.' };
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return { ok: false, reason: 'Only HTTP and HTTPS websites are permitted.' };
   }
 
-  // Allow the built-in Authorized University Sandbox Portal on local port 3000
-  const isLocalSandboxHost =
-    (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
-    (parsed.port === '3000' || parsed.port === '') &&
-    parsed.pathname.startsWith('/sandbox-portal');
-
-  // Also allow APP_URL /sandbox-portal mapped to local 127.0.0.1:3000 so headless browser reaches it reliably
-  const appUrlHost = (() => {
-    try {
-      return process.env.APP_URL ? new URL(process.env.APP_URL).hostname : '';
-    } catch {
-      return '';
-    }
-  })();
-
-  if (isLocalSandboxHost || (appUrlHost && parsed.hostname === appUrlHost && parsed.pathname.startsWith('/sandbox-portal'))) {
-    return {
-      ok: true,
-      normalizedUrl: `http://127.0.0.1:3000${parsed.pathname}${parsed.search}`,
-      isSandbox: true,
-    };
+  if (!parsed.hostname || !parsed.hostname.includes('.')) {
+    return { ok: false, reason: 'Enter a valid public domain name (e.g. https://portal.university.edu).' };
   }
 
   if (isPrivateIpOrHost(parsed.hostname)) {
-    return { ok: false, reason: 'Access to private, loopback, or metadata network addresses is blocked.' };
+    return { ok: false, reason: 'Access to private, loopback, or internal metadata addresses is blocked.' };
   }
 
   if (allowedDomains && allowedDomains.length > 0) {
@@ -239,12 +223,58 @@ export function validateNavigationUrl(
     if (!matched) {
       return {
         ok: false,
-        reason: `Domain "${parsed.hostname}" is not in your authorized domains list. Update Settings to allow it.`,
+        reason: `Domain "${parsed.hostname}" is not in your authorized domains list. Clear or update the allowlist in Settings.`,
       };
     }
   }
 
-  return { ok: true, normalizedUrl: parsed.toString(), isSandbox: false };
+  return { ok: true, normalizedUrl: parsed.toString(), hostname: parsed.hostname };
+}
+
+export async function validateLiveExternalUrl(
+  rawUrl: string,
+  allowedDomains?: string[]
+): Promise<{ ok: true; normalizedUrl: string; hostname: string } | { ok: false; reason: string }> {
+  const basic = validateNavigationUrl(rawUrl, allowedDomains);
+  if (!basic.ok) return basic;
+
+  try {
+    const records = await dns.promises.lookup(basic.hostname, { all: true });
+    for (const rec of records) {
+      if (isPrivateIpAddress(rec.address)) {
+        return {
+          ok: false,
+          reason: `Blocked navigation: "${basic.hostname}" resolves to a private or loopback network address.`,
+        };
+      }
+    }
+  } catch {
+    // Allow Playwright to report a clear DNS/network error if the external host cannot be resolved
+  }
+  return basic;
+}
+
+export function validateCdpEndpointUrl(rawUrl: string): { ok: true; normalizedUrl: string } | { ok: false; reason: string } {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    return { ok: false, reason: 'CDP endpoint URL is required.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: 'Malformed Chrome CDP URL. Use ws://, wss://, http://, or https://.' };
+  }
+  if (!['ws:', 'wss:', 'http:', 'https:'].includes(parsed.protocol)) {
+    return { ok: false, reason: 'Chrome CDP URL must use wss://, ws://, https://, or http://.' };
+  }
+  if (isPrivateIpOrHost(parsed.hostname)) {
+    return {
+      ok: false,
+      reason: 'Private/localhost CDP addresses cannot be reached from the cloud server directly. Expose your local Chrome via a secure tunnel (https:// or wss://) or use a remote CDP provider.',
+    };
+  }
+  return { ok: true, normalizedUrl: parsed.toString() };
 }
 
 export function sanitizeAuditText(input: string, secretsToMask: string[] = []): string {

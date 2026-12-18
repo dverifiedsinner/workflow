@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { getAuthToken } from '../lib/firebase';
 import { controlBrowserServer, sendManualInputServer, startBrowserSessionServer } from '../lib/flowDb';
-import type { WorkflowRecord } from '../types/flow';
+import type { IntegrationRecord, WorkflowRecord } from '../types/flow';
 
 interface LiveBrowserPanelProps {
   sessionId: string | null;
@@ -34,7 +34,9 @@ interface LiveBrowserPanelProps {
   }) => void;
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
   allowedDomains?: string[];
-  cdpUrl?: string;
+  cdpIntegrations?: IntegrationRecord[];
+  selectedCdpUrl?: string;
+  onSelectCdpUrl?: (url: string) => void;
   expanded?: boolean;
   onToggleExpand?: () => void;
 }
@@ -60,20 +62,25 @@ export function LiveBrowserPanel({
   onDownloadDetected,
   onNotify,
   allowedDomains,
-  cdpUrl,
+  cdpIntegrations = [],
+  selectedCdpUrl = '',
+  onSelectCdpUrl,
   expanded,
   onToggleExpand,
 }: LiveBrowserPanelProps) {
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [currentUrl, setCurrentUrl] = useState<string>('');
-  const [urlInput, setUrlInput] = useState<string>('/sandbox-portal');
-  const [pageTitle, setPageTitle] = useState<string>('No active browser session');
+  const [urlInput, setUrlInput] = useState<string>('');
+  const [pageTitle, setPageTitle] = useState<string>('Ready for live website URL');
   const [status, setStatus] = useState<string>('idle');
+  const [runtimeMode, setRuntimeMode] = useState<'cloud_chromium' | 'remote_cdp'>(
+    selectedCdpUrl ? 'remote_cdp' : 'cloud_chromium'
+  );
   const [tabs, setTabs] = useState<TabEntry[]>([]);
   const [actions, setActions] = useState<ActionEntry[]>([]);
   const [manualText, setManualText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [wsConnected, setWsConnected] = useState(false);
+  const [wsState, setWsState] = useState<'disconnected' | 'connected' | 'reconnecting'>('disconnected');
   const [showActions, setShowActions] = useState(true);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
@@ -81,13 +88,15 @@ export function LiveBrowserPanel({
     if (!sessionId) {
       setFrameSrc(null);
       setStatus('idle');
-      setWsConnected(false);
+      setWsState('disconnected');
       setTabs([]);
       return;
     }
 
     let ws: WebSocket | null = null;
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
 
     const connect = async () => {
       try {
@@ -98,7 +107,8 @@ export function LiveBrowserPanel({
         ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
-          if (!cancelled) setWsConnected(true);
+          attempts = 0;
+          if (!cancelled) setWsState('connected');
         };
 
         ws.onmessage = (ev) => {
@@ -110,6 +120,7 @@ export function LiveBrowserPanel({
               url?: string;
               title?: string;
               status?: string;
+              runtimeMode?: 'cloud_chromium' | 'remote_cdp';
               tabs?: TabEntry[];
               action?: ActionEntry;
               download?: {
@@ -131,9 +142,10 @@ export function LiveBrowserPanel({
             }
             if (msg.title) setPageTitle(msg.title);
             if (msg.status) setStatus(msg.status);
+            if (msg.runtimeMode) setRuntimeMode(msg.runtimeMode);
             if (msg.tabs) setTabs(msg.tabs);
             if (msg.action) {
-              setActions((prev) => [msg.action!, ...prev].slice(0, 25));
+              setActions((prev) => [msg.action!, ...prev].slice(0, 30));
             }
             if (msg.type === 'download' && msg.download && onDownloadDetected) {
               onDownloadDetected({
@@ -151,39 +163,54 @@ export function LiveBrowserPanel({
         };
 
         ws.onclose = () => {
-          if (!cancelled) setWsConnected(false);
+          if (cancelled) return;
+          if (attempts < 5) {
+            attempts += 1;
+            setWsState('reconnecting');
+            retryTimer = setTimeout(() => {
+              if (!cancelled) void connect();
+            }, Math.min(1000 * attempts, 4000));
+          } else {
+            setWsState('disconnected');
+          }
         };
       } catch {
-        if (!cancelled) setWsConnected(false);
+        if (!cancelled) setWsState('disconnected');
       }
     };
 
     void connect();
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       if (ws) ws.close();
     };
   }, [sessionId]);
 
   const handleLaunchSession = async (targetUrl?: string) => {
+    const urlToOpen = (targetUrl ?? urlInput).trim();
+    if (!urlToOpen) {
+      onNotify('Enter a live public website URL (e.g. https://portal.university.edu) first.', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      const urlToOpen = (targetUrl ?? urlInput).trim() || '/sandbox-portal';
       const created = await startBrowserSessionServer({
         workflowId: activeWorkflow?.id,
         studentId: activeWorkflow?.studentId,
         initialUrl: urlToOpen,
         allowedDomains,
-        cdpUrl,
+        cdpUrl: selectedCdpUrl || undefined,
       });
       setStatus(created.status);
+      if (created.runtimeMode) setRuntimeMode(created.runtimeMode);
       setCurrentUrl(created.url);
       setUrlInput(created.url);
       setPageTitle(created.title);
       onSessionStarted(created.sessionId, created.url, created.title);
       onNotify(`Live browser connected to ${created.title || created.url}`, 'success');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to start browser session', 'error');
+      onNotify(err instanceof Error ? err.message : 'Failed to open live website', 'error');
     } finally {
       setBusy(false);
     }
@@ -282,10 +309,18 @@ export function LiveBrowserPanel({
             <span className="font-semibold text-slate-900 dark:text-slate-100">Live Browser Workspace</span>
             <span aria-hidden="true">·</span>
             <span className={`font-medium ${statusColor}`}>{statusLabel}</span>
-            {wsConnected && (
+            {wsState === 'connected' && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-emerald-600 dark:text-emerald-400">Live Stream</span>
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  Live Stream ({runtimeMode === 'remote_cdp' ? 'Chrome CDP' : 'Cloud Chromium'})
+                </span>
+              </>
+            )}
+            {wsState === 'reconnecting' && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-600 dark:text-amber-400">Reconnecting...</span>
               </>
             )}
           </div>
@@ -343,32 +378,40 @@ export function LiveBrowserPanel({
               type="text"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="Enter university portal URL or /sandbox-portal"
+              placeholder="Enter any live website URL (e.g. https://portal.university.edu)"
               className="w-full pl-8 pr-2.5 py-1.5 text-xs font-mono bg-white dark:bg-[#0F1B33] border border-slate-300 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || !urlInput.trim()}
             className="px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
           >
-            {sessionId ? 'Go' : 'Open'}
+            {sessionId ? 'Go' : 'Open Live'}
           </button>
         </form>
 
-        {/* Session Control Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!sessionId ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleLaunchSession('/sandbox-portal')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors whitespace-nowrap"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              Launch University Sandbox Portal
-            </button>
-          ) : (
+        {/* Browser Runtime Selector & Session Control Buttons */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!sessionId ? (
+              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span>Engine:</span>
+                <select
+                  aria-label="Live Browser Runtime"
+                  value={selectedCdpUrl}
+                  onChange={(e) => onSelectCdpUrl?.(e.target.value)}
+                  className="text-xs bg-white dark:bg-[#0F1B33] border border-slate-300 dark:border-slate-700 rounded-md px-2 py-1 text-slate-800 dark:text-slate-100"
+                >
+                  <option value="">Built-in Cloud Chromium</option>
+                  {cdpIntegrations.map((c) => (
+                    <option key={c.id} value={c.endpointUrl}>
+                      Chrome CDP: {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
             <>
               {status === 'paused' ? (
                 <button
@@ -435,6 +478,7 @@ export function LiveBrowserPanel({
               </button>
             </>
           )}
+          </div>
         </div>
 
         {/* Browser Tabs Strip */}
@@ -491,25 +535,19 @@ export function LiveBrowserPanel({
             />
           </div>
         ) : (
-          <div className="text-center max-w-xs space-y-3 p-6">
+          <div className="text-center max-w-sm space-y-3 p-6">
             <div className="w-11 h-11 rounded-xl bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center mx-auto text-slate-600 dark:text-slate-300">
               <Globe className="w-5 h-5" />
             </div>
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Real Browser Engine Ready</h3>
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Real-Time Live Browser Ready</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Send a task with a university URL in the chat, or open the built-in University Sandbox Portal to observe Playwright live.
+                Paste any live university portal <span className="font-mono">https://</span> URL in the bar above and click <strong>Open Live</strong>, or send a task in the AI Command Centre to watch Playwright operate in real time.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleLaunchSession('/sandbox-portal')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap"
-            >
-              {busy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-              Open Sandbox University Portal
-            </button>
+            {currentUrl && (
+              <p className="text-[11px] font-mono text-slate-400 truncate">Last URL: {currentUrl}</p>
+            )}
           </div>
         )}
       </div>

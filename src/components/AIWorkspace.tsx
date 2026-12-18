@@ -28,8 +28,8 @@ import {
   formatTimestamp,
   prepareImageServer,
   resolveApproval,
-  resumeAgentServer,
-  runAgentServer,
+  resumeAgentStreamServer,
+  runAgentStreamServer,
   saveExtractedInfo,
   saveGeneratedFile,
   saveInvoice,
@@ -39,6 +39,7 @@ import {
   updateWorkflow,
   uploadFilesToServer,
   upsertBrowserSessionRecord,
+  type AgentStreamProgress,
 } from '../lib/flowDb';
 import {
   DEFAULT_UNIVERSITY_STAGES,
@@ -47,6 +48,7 @@ import {
   type ConversationRecord,
   type ExtractedInfoRecord,
   type GeneratedFileRecord,
+  type IntegrationRecord,
   type MessageRecord,
   type SecureCredentialRecord,
   type StudentRecord,
@@ -72,7 +74,10 @@ interface AIWorkspaceProps {
   extractedInfos: ExtractedInfoRecord[];
   generatedFiles: GeneratedFileRecord[];
   credentials: SecureCredentialRecord[];
-  cdpUrl?: string;
+  cdpIntegrations: IntegrationRecord[];
+  portalBookmarks: IntegrationRecord[];
+  selectedCdpUrl: string;
+  onSelectCdpUrl: (url: string) => void;
   activeSessionId: string | null;
   onSelectConversation: (convId: string) => void;
   onNewTask: () => void;
@@ -86,19 +91,16 @@ interface AIWorkspaceProps {
 
 const STARTER_PROMPTS = [
   {
-    label: 'Admission Application (Sandbox)',
-    url: '/sandbox-portal',
-    text: 'Visit /sandbox-portal, locate the undergraduate admission portal, fill the application for John Okafor (DOB: 15/01/2005, Male, Email: john.okafor@example.com, Phone: 08031234567, State: Ebonyi, LGA: Abakaliki, Programme: Computer Science), and show me the completed application preview for approval before final submission.',
+    label: 'Live University Admission Portal',
+    text: 'Open the university website in the URL bar, locate the undergraduate admissions portal, inspect all mandatory form fields, fill the form using the selected student profile and uploaded documents, resize the passport photo if required, and pause at the review screen for my approval before final submission.',
   },
   {
-    label: 'Missing Field Test (LGA Blank)',
-    url: '/sandbox-portal/admissions',
-    text: 'Complete the undergraduate application on /sandbox-portal/admissions for Grace Eze (DOB: 04/07/2006, Female, Email: grace.eze@example.com, Phone: 08095551234, State: Enugu, Programme: Software Engineering). Pause and ask me if any mandatory field is missing.',
+    label: 'Verify Documents & Missing Fields',
+    text: 'Inspect the admission portal form at the URL above, cross-check every required field against the selected student record and uploaded O\'Level / JAMB documents, pause immediately if any mandatory field is missing or conflicts with the document, and ask me how to proceed.',
   },
   {
-    label: 'School Fees Invoice PDF',
-    url: '/sandbox-portal/student-portal',
-    text: 'Log into the student portal at /sandbox-portal/student-portal using Application Reference MFU-2026-ADM-10042 and surname Okafor, generate the 2026/2027 School Fees invoice, download the official PDF, and attach it to this chat.',
+    label: 'Portal Login & Fee Invoice PDF',
+    text: 'Open the student portal URL above, log in using the saved encrypted portal credentials (or pause for Manual Takeover if CAPTCHA/OTP appears), navigate to the fee payment section, generate the current session School Fees invoice, download the official PDF, and attach it here.',
   },
 ];
 
@@ -117,7 +119,10 @@ export function AIWorkspace({
   extractedInfos,
   generatedFiles,
   credentials,
-  cdpUrl,
+  cdpIntegrations,
+  portalBookmarks,
+  selectedCdpUrl,
+  onSelectCdpUrl,
   activeSessionId,
   onSelectConversation,
   onNewTask,
@@ -129,9 +134,11 @@ export function AIWorkspace({
   onNotify,
 }: AIWorkspaceProps) {
   const [promptInput, setPromptInput] = useState('');
-  const [targetUrlInput, setTargetUrlInput] = useState('/sandbox-portal');
+  const [targetUrlInput, setTargetUrlInput] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [running, setRunning] = useState(false);
+  const [livePlanSteps, setLivePlanSteps] = useState<string[]>([]);
+  const [liveEvents, setLiveEvents] = useState<AgentStreamProgress[]>([]);
   const [uploading, setUploading] = useState(false);
   const [listening, setListening] = useState(false);
   const [browserExpanded, setBrowserExpanded] = useState(false);
@@ -579,28 +586,45 @@ export function AIWorkspace({
         .filter((e) => relevantDocs.some((d) => d.id === e.documentId))
         .map((e) => ({ fileName: e.documentType, data: e.extractedData || {} }));
 
-      // 5. Execute real Gemini + Playwright agent loop on backend
-      const result = await runAgentServer({
-        instruction: text,
-        targetUrl: url,
-        sessionId: activeSessionId || activeWorkflow?.browserSessionId,
-        workflowId: wfId,
-        student: activeStudent || undefined,
-        uploadedDocs: relevantDocs,
-        extractedInfo: relevantExtracted,
-        credentials: credentials.map((c) => ({
-          id: c.id,
-          label: c.label,
-          portalDomain: c.portalDomain,
-          username: c.username,
-          encryptedSecret: c.encryptedSecret,
-          iv: c.iv,
-          authTag: c.authTag,
-        })),
-        allowedDomains: userProfile?.allowedDomains || [],
-        autonomyMode: userProfile?.autonomyMode || 'balanced',
-        conversationHistory: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
-      });
+      // 5. Execute real-time streaming Gemini + Playwright agent loop on backend
+      setLivePlanSteps([]);
+      setLiveEvents([]);
+
+      const handleLiveProgress = (ev: AgentStreamProgress) => {
+        if (ev.type === 'plan' && ev.planSteps?.length) {
+          setLivePlanSteps(ev.planSteps);
+        }
+        if (ev.type === 'session' && ev.sessionId) {
+          onSessionChange(ev.sessionId);
+        }
+        setLiveEvents((prev) => [...prev.slice(-24), ev]);
+      };
+
+      const result = await runAgentStreamServer(
+        {
+          instruction: text,
+          targetUrl: url,
+          sessionId: activeSessionId || activeWorkflow?.browserSessionId,
+          workflowId: wfId,
+          cdpUrl: selectedCdpUrl || undefined,
+          student: activeStudent || undefined,
+          uploadedDocs: relevantDocs,
+          extractedInfo: relevantExtracted,
+          credentials: credentials.map((c) => ({
+            id: c.id,
+            label: c.label,
+            portalDomain: c.portalDomain,
+            username: c.username,
+            encryptedSecret: c.encryptedSecret,
+            iv: c.iv,
+            authTag: c.authTag,
+          })),
+          allowedDomains: userProfile?.allowedDomains || [],
+          autonomyMode: userProfile?.autonomyMode || 'balanced',
+          conversationHistory: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+        },
+        handleLiveProgress
+      );
 
       setStagedDocIds([]);
       await persistAgentResult(result, convId, wfId, activeStudentId || undefined);
@@ -612,12 +636,16 @@ export function AIWorkspace({
       }
     } finally {
       setRunning(false);
+      setLivePlanSteps([]);
+      setLiveEvents([]);
     }
   };
 
   const handleApprovalDecision = async (approval: ApprovalRecord, decision: string, note?: string) => {
     if (running) return;
     setRunning(true);
+    setLivePlanSteps([]);
+    setLiveEvents([]);
     try {
       const isCancel = /^cancel$/i.test(decision.trim());
       await resolveApproval(approval.id, decision, note, isCancel);
@@ -647,30 +675,37 @@ export function AIWorkspace({
         .filter((e) => relevantDocs.some((d) => d.id === e.documentId))
         .map((e) => ({ fileName: e.documentType, data: e.extractedData || {} }));
 
-      const result = await resumeAgentServer({
-        instruction: activeWorkflow?.instruction || `Resume workflow after ${decision}`,
-        decision,
-        note,
-        approvalType: approval.approvalType,
-        targetUrl: activeWorkflow?.targetUrl || targetUrlInput,
-        sessionId: activeSessionId || activeWorkflow?.browserSessionId,
-        workflowId: approval.workflowId,
-        student: activeStudent || undefined,
-        uploadedDocs: relevantDocs,
-        extractedInfo: relevantExtracted,
-        credentials: credentials.map((c) => ({
-          id: c.id,
-          label: c.label,
-          portalDomain: c.portalDomain,
-          username: c.username,
-          encryptedSecret: c.encryptedSecret,
-          iv: c.iv,
-          authTag: c.authTag,
-        })),
-        allowedDomains: userProfile?.allowedDomains || [],
-        autonomyMode: userProfile?.autonomyMode || 'balanced',
-        conversationHistory: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
-      });
+      const result = await resumeAgentStreamServer(
+        {
+          instruction: activeWorkflow?.instruction || `Resume workflow after ${decision}`,
+          decision,
+          note,
+          approvalType: approval.approvalType,
+          targetUrl: activeWorkflow?.targetUrl || targetUrlInput,
+          sessionId: activeSessionId || activeWorkflow?.browserSessionId,
+          workflowId: approval.workflowId,
+          cdpUrl: selectedCdpUrl || undefined,
+          student: activeStudent || undefined,
+          uploadedDocs: relevantDocs,
+          extractedInfo: relevantExtracted,
+          credentials: credentials.map((c) => ({
+            id: c.id,
+            label: c.label,
+            portalDomain: c.portalDomain,
+            username: c.username,
+            encryptedSecret: c.encryptedSecret,
+            iv: c.iv,
+            authTag: c.authTag,
+          })),
+          allowedDomains: userProfile?.allowedDomains || [],
+          autonomyMode: userProfile?.autonomyMode || 'balanced',
+          conversationHistory: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+        },
+        (ev) => {
+          if (ev.type === 'session' && ev.sessionId) onSessionChange(ev.sessionId);
+          setLiveEvents((prev) => [...prev.slice(-24), ev]);
+        }
+      );
 
       if (convId) {
         await persistAgentResult(result, convId, approval.workflowId, approval.studentId || activeStudentId || undefined);
@@ -680,6 +715,8 @@ export function AIWorkspace({
       onNotify(err instanceof Error ? err.message : 'Failed to resume workflow.', 'error');
     } finally {
       setRunning(false);
+      setLivePlanSteps([]);
+      setLiveEvents([]);
     }
   };
 
@@ -804,18 +841,43 @@ export function AIWorkspace({
 
           {/* Conversation Transcript */}
           <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
-            {messages.length === 0 ? (
+            {messages.length === 0 && !running ? (
               <div className="max-w-2xl mx-auto py-8 space-y-6">
                 <div className="space-y-2">
                   <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
-                    FLOW Command Centre · Gemini 4 Reasoning + Live Playwright Browser
+                    FLOW Command Centre · Real-Time Live Website Automation
                   </p>
                   <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    Assign an administrative task in plain language
+                    Automate live university portals in real time
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Supply student details, upload passport photos or O'Level results, and enter any university portal URL. FLOW plans the task, inspects the live page, extracts documents, fills forms, pauses for approval, and returns verified PDFs.
+                    Enter any public university portal <span className="font-mono text-xs">https://</span> URL, attach student documents, and watch FLOW navigate, extract OCR data, resize passport photos, fill forms, and pause for your approval live.
                   </p>
+                </div>
+
+                {/* 3-Step Live Quick Start */}
+                <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">How to start a live workflow</div>
+                  <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                    <div className="space-y-1">
+                      <div className="font-semibold text-blue-700 dark:text-blue-400">01. Add Student &amp; Docs</div>
+                      <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Select a student above (or type biodata in chat) and drop their passport photo or O&apos;Level PDF.
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-semibold text-blue-700 dark:text-blue-400">02. Paste Live Portal URL</div>
+                      <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Enter any live <span className="font-mono">https://</span> admissions or student portal URL below.
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-semibold text-blue-700 dark:text-blue-400">03. Watch &amp; Approve Live</div>
+                      <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Every browser click streams live on the right. Use Manual Takeover for CAPTCHA/OTP and approve final submit.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid sm:grid-cols-3 gap-3">
@@ -824,7 +886,6 @@ export function AIWorkspace({
                       key={starter.label}
                       type="button"
                       onClick={() => {
-                        setTargetUrlInput(starter.url);
                         setPromptInput(starter.text);
                       }}
                       className="text-left p-4 rounded-xl bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 transition-colors space-y-1.5"
@@ -952,9 +1013,66 @@ export function AIWorkspace({
                 })}
 
                 {running && (
-                  <div className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300 px-3 py-2 bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl w-fit">
-                    <Loader2 className="w-4 h-4 text-blue-700 dark:text-blue-400 animate-spin" />
-                    <span>FLOW is planning and operating the live browser session...</span>
+                  <div className="rounded-xl bg-white dark:bg-[#0F1B33] border border-blue-200 dark:border-blue-900/70 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                        <Loader2 className="w-4 h-4 text-blue-700 dark:text-blue-400 animate-spin shrink-0" />
+                        <span>Live Execution in Progress</span>
+                      </div>
+                      <span className="text-[11px] font-mono text-blue-700 dark:text-blue-400">Real-Time Stream</span>
+                    </div>
+
+                    {livePlanSteps.length > 0 && (
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Planned Steps</div>
+                        <ol className="space-y-1">
+                          {livePlanSteps.map((step, i) => (
+                            <li key={`${step}_${i}`} className="text-xs text-slate-700 dark:text-slate-300 flex items-start gap-1.5">
+                              <span className="font-mono text-[11px] text-slate-400">{i + 1}.</span>
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 max-h-48 overflow-y-auto">
+                      {liveEvents.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Connecting to Gemini 4 and initializing live browser...
+                        </p>
+                      ) : (
+                        liveEvents.map((ev, idx) => (
+                          <div key={`${ev.timestamp}_${idx}`} className="flex items-start justify-between gap-2 text-xs">
+                            <div className="min-w-0">
+                              {ev.toolName && (
+                                <span className="font-mono text-[11px] text-blue-700 dark:text-blue-400 mr-1.5">
+                                  {ev.toolName}
+                                </span>
+                              )}
+                              <span
+                                className={
+                                  ev.status === 'failed'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : ev.status === 'paused'
+                                      ? 'text-amber-700 dark:text-amber-400'
+                                      : 'text-slate-700 dark:text-slate-300'
+                                }
+                              >
+                                {ev.summary || ev.stage || ev.workflowTitle}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
+                              {new Date(ev.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1009,7 +1127,7 @@ export function AIWorkspace({
 
           {/* Command Centre Composer */}
           <div className="p-3 sm:p-4 bg-white dark:bg-[#0F1B33] border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-            {/* Dedicated Website URL Bar */}
+            {/* Dedicated Live Website URL Bar */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <Globe className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1017,17 +1135,36 @@ export function AIWorkspace({
                   type="text"
                   value={targetUrlInput}
                   onChange={(e) => setTargetUrlInput(e.target.value)}
-                  placeholder="Target university website or portal URL (e.g. https://... or /sandbox-portal)"
+                  placeholder="Enter live university portal URL (e.g. https://portal.university.edu)"
                   className="w-full pl-8 pr-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setTargetUrlInput('/sandbox-portal')}
-                className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                Use Sandbox URL
-              </button>
+              {portalBookmarks.length > 0 && (
+                <select
+                  aria-label="Saved University Portal Bookmarks"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) setTargetUrlInput(e.target.value);
+                  }}
+                  className="px-2.5 py-1.5 text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 max-w-[165px]"
+                >
+                  <option value="">Saved Portals</option>
+                  {portalBookmarks.map((b) => (
+                    <option key={b.id} value={b.endpointUrl}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {activeStudent?.universityUrl && activeStudent.universityUrl !== targetUrlInput && (
+                <button
+                  type="button"
+                  onClick={() => setTargetUrlInput(activeStudent.universityUrl || '')}
+                  className="px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Use Student Portal URL
+                </button>
+              )}
             </div>
 
             {/* Chat Textarea + Upload + Voice + Send */}
@@ -1152,7 +1289,9 @@ export function AIWorkspace({
             }}
             onNotify={onNotify}
             allowedDomains={userProfile?.allowedDomains}
-            cdpUrl={cdpUrl}
+            cdpIntegrations={cdpIntegrations}
+            selectedCdpUrl={selectedCdpUrl}
+            onSelectCdpUrl={onSelectCdpUrl}
             expanded={browserExpanded}
             onToggleExpand={() => setBrowserExpanded((v) => !v)}
           />

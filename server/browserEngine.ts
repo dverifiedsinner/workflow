@@ -3,8 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import type { WebSocket } from 'ws';
-import { validateNavigationUrl } from './security.ts';
-import { DOWNLOADS_DIR, SCREENSHOTS_DIR, ensureStorageDirs, saveBufferToBucket, type StoredFileMeta } from './storage.ts';
+import { validateCdpEndpointUrl, validateLiveExternalUrl } from './security.ts';
+import { DOWNLOADS_DIR, ensureStorageDirs, saveBufferToBucket, type StoredFileMeta } from './storage.ts';
 
 export type SessionStatus = 'active' | 'paused' | 'manual' | 'closed' | 'error';
 
@@ -14,6 +14,7 @@ export interface LiveBrowserEvent {
   url?: string;
   title?: string;
   status?: SessionStatus;
+  runtimeMode?: 'cloud_chromium' | 'remote_cdp';
   imageBase64?: string;
   tabs?: Array<{ index: number; title: string; url: string; active: boolean }>;
   action?: { toolName: string; summary: string; timestamp: string };
@@ -51,6 +52,7 @@ interface ManagedSession {
   ownerId: string;
   workflowId?: string;
   studentId?: string;
+  runtimeMode: 'cloud_chromium' | 'remote_cdp';
   context: BrowserContext;
   page: Page;
   status: SessionStatus;
@@ -61,6 +63,8 @@ interface ManagedSession {
   subscribers: Set<WebSocket>;
   lastFrameBase64?: string;
   frameTimer?: ReturnType<typeof setInterval>;
+  emittingFrame: boolean;
+  lastFrameAt: number;
   lastActivityAt: number;
   allowedDomains?: string[];
 }
@@ -114,12 +118,18 @@ export class BrowserEngine {
     }, 60_000);
   }
 
-  private async ensureBrowser(cdpUrl?: string): Promise<Browser> {
-    if (cdpUrl && cdpUrl.trim()) {
-      return chromium.connectOverCDP(cdpUrl.trim());
+  private async ensureBrowser(cdpUrl?: string): Promise<{ browser: Browser; runtimeMode: 'cloud_chromium' | 'remote_cdp' }> {
+    const cleanCdp = cdpUrl?.trim();
+    if (cleanCdp) {
+      const check = validateCdpEndpointUrl(cleanCdp);
+      if (!check.ok) {
+        throw new Error(check.reason);
+      }
+      const remoteBrowser = await chromium.connectOverCDP(check.normalizedUrl, { timeout: 15_000 });
+      return { browser: remoteBrowser, runtimeMode: 'remote_cdp' };
     }
     if (this.browser && this.browser.isConnected()) {
-      return this.browser;
+      return { browser: this.browser, runtimeMode: 'cloud_chromium' };
     }
     const executablePath = findChromiumExecutable();
     this.browser = await chromium.launch({
@@ -130,9 +140,21 @@ export class BrowserEngine {
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
         '--disable-gpu',
+        '--disable-blink-features=AutomationControlled',
       ],
     });
-    return this.browser;
+    return { browser: this.browser, runtimeMode: 'cloud_chromium' };
+  }
+
+  public async testCdpConnection(cdpUrl: string): Promise<{ ok: true; version: string }> {
+    const check = validateCdpEndpointUrl(cdpUrl);
+    if (!check.ok) {
+      throw new Error(check.reason);
+    }
+    const remote = await chromium.connectOverCDP(check.normalizedUrl, { timeout: 10_000 });
+    const version = remote.version();
+    await remote.close().catch(() => undefined);
+    return { ok: true, version };
   }
 
   private broadcast(session: ManagedSession, event: LiveBrowserEvent): void {
@@ -241,11 +263,13 @@ export class BrowserEngine {
   }
 
   public async emitFrame(session: ManagedSession): Promise<string | undefined> {
-    if (session.status === 'closed') return undefined;
+    if (session.status === 'closed' || session.emittingFrame) return undefined;
+    session.emittingFrame = true;
     try {
-      const buf = await session.page.screenshot({ type: 'jpeg', quality: 68 });
+      const buf = await session.page.screenshot({ type: 'jpeg', quality: 64 });
       const b64 = buf.toString('base64');
       session.lastFrameBase64 = b64;
+      session.lastFrameAt = Date.now();
       session.currentUrl = session.page.url();
       try {
         session.pageTitle = await session.page.title();
@@ -259,11 +283,14 @@ export class BrowserEngine {
         url: session.currentUrl,
         title: session.pageTitle,
         status: session.status,
+        runtimeMode: session.runtimeMode,
         tabs: this.getTabs(session),
       });
       return b64;
     } catch {
       return undefined;
+    } finally {
+      session.emittingFrame = false;
     }
   }
 
@@ -273,13 +300,17 @@ export class BrowserEngine {
     studentId?: string;
     allowedDomains?: string[];
     cdpUrl?: string;
-  }): Promise<{ sessionId: string; status: SessionStatus }> {
-    const browser = await this.ensureBrowser(params.cdpUrl || process.env.PLAYWRIGHT_CDP_URL);
+  }): Promise<{ sessionId: string; status: SessionStatus; runtimeMode: 'cloud_chromium' | 'remote_cdp' }> {
+    const { browser, runtimeMode } = await this.ensureBrowser(params.cdpUrl || process.env.PLAYWRIGHT_CDP_URL);
     const context = await browser.newContext({
       viewport: { width: 1200, height: 780 },
       acceptDownloads: true,
+      locale: 'en-US',
       userAgent:
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 FLOW-Assistant/1.0',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      extraHTTPHeaders: {
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
     });
     const page = await context.newPage();
     const sessionId = `bs_${crypto.randomBytes(6).toString('hex')}`;
@@ -289,14 +320,17 @@ export class BrowserEngine {
       ownerId: params.ownerId,
       workflowId: params.workflowId,
       studentId: params.studentId,
+      runtimeMode,
       context,
       page,
       status: 'active',
       currentUrl: 'about:blank',
-      pageTitle: 'New Session',
+      pageTitle: 'New Live Browser Session',
       recentActions: [],
       downloads: [],
       subscribers: new Set(),
+      emittingFrame: false,
+      lastFrameAt: 0,
       lastActivityAt: Date.now(),
       allowedDomains: params.allowedDomains,
     };
@@ -308,14 +342,18 @@ export class BrowserEngine {
       void this.emitFrame(session);
     });
 
+    // Adaptive real-time live frame stream: 600ms while active/manual, 1800ms while paused
     session.frameTimer = setInterval(() => {
-      if (session.subscribers.size > 0 && session.status !== 'closed') {
+      if (session.subscribers.size === 0 || session.status === 'closed') return;
+      const elapsed = Date.now() - session.lastFrameAt;
+      const intervalMs = session.status === 'paused' ? 1800 : 600;
+      if (elapsed >= intervalMs) {
         void this.emitFrame(session);
       }
-    }, 1400);
+    }, 350);
 
     this.sessions.set(sessionId, session);
-    return { sessionId, status: session.status };
+    return { sessionId, status: session.status, runtimeMode };
   }
 
   public getOwnedSession(sessionId: string, ownerId: string): ManagedSession {
@@ -405,12 +443,13 @@ export class BrowserEngine {
 
   public async openWebsite(sessionId: string, ownerId: string, rawUrl: string): Promise<{ url: string; title: string }> {
     const session = this.getOwnedSession(sessionId, ownerId);
-    const check = validateNavigationUrl(rawUrl, session.allowedDomains);
+    const check = await validateLiveExternalUrl(rawUrl, session.allowedDomains);
     if (!check.ok) {
       throw new Error(check.reason);
     }
-    await session.page.goto(check.normalizedUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    await session.page.waitForTimeout(350);
+    await session.page.goto(check.normalizedUrl, { waitUntil: 'domcontentloaded', timeout: 35_000 });
+    await session.page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
+    await session.page.waitForTimeout(300);
     session.currentUrl = session.page.url();
     session.pageTitle = await session.page.title();
     this.recordAction(session, 'open_website', `Opened ${session.currentUrl}`);
@@ -492,19 +531,22 @@ export class BrowserEngine {
           options,
           href: tag === 'a' ? (htmlEl as HTMLAnchorElement).getAttribute('href') || '' : undefined,
         });
-        if (elements.length >= 70) break;
+        if (elements.length >= 90) break;
       }
 
-      const alerts = Array.from(document.querySelectorAll('[role="alert"], .alert, .error, .alert-error, .alert-success'))
+      const alerts = Array.from(document.querySelectorAll('[role="alert"], .alert, .error, .alert-error, .alert-success, .toast, .notification'))
         .map((n) => (n.textContent || '').replace(/\s+/g, ' ').trim())
         .filter(Boolean)
         .slice(0, 8);
 
-      const visibleText = (document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 3200);
+      const visibleText = (document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 3600);
       const lowerText = visibleText.toLowerCase();
       const hasCaptchaOrOtp =
-        Boolean(document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], .g-recaptcha, [name*="otp"]')) ||
-        /\b(captcha|one-time password|enter otp|two-factor|verify you are human)\b/i.test(lowerText);
+        Boolean(
+          document.querySelector(
+            'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], .g-recaptcha, .cf-turnstile, [name*="otp"], [id*="captcha"]'
+          )
+        ) || /\b(captcha|one-time password|enter otp|two-factor|verify you are human|checking your browser|cloudflare)\b/i.test(lowerText);
 
       return { visibleText, elements, alerts, hasCaptchaOrOtp };
     });
@@ -544,6 +586,9 @@ export class BrowserEngine {
     const byLabel = page.getByLabel(clean, { exact: false });
     if ((await byLabel.count()) > 0) return byLabel.first();
 
+    const byPlaceholder = page.getByPlaceholder(clean, { exact: false });
+    if ((await byPlaceholder.count()) > 0) return byPlaceholder.first();
+
     const byRoleBtn = page.getByRole('button', { name: clean, exact: false });
     if ((await byRoleBtn.count()) > 0) return byRoleBtn.first();
 
@@ -556,7 +601,8 @@ export class BrowserEngine {
   public async clickElement(sessionId: string, ownerId: string, target: string): Promise<{ url: string; title: string }> {
     const session = this.getOwnedSession(sessionId, ownerId);
     const locator = await this.resolveLocator(session.page, target);
-    await locator.click({ timeout: 12_000 });
+    await locator.scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => undefined);
+    await locator.click({ timeout: 14_000 });
     await session.page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => undefined);
     await session.page.waitForTimeout(350);
     session.currentUrl = session.page.url();

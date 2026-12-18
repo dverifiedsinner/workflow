@@ -46,9 +46,7 @@ import {
   listUploadedDocuments,
   listWorkflows,
   listWorkflowSteps,
-  startBrowserSessionServer,
   updateUserProfile,
-  upsertBrowserSessionRecord,
 } from './lib/flowDb';
 import type {
   ActivityLogRecord,
@@ -136,6 +134,7 @@ function FlowApplication() {
   const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(null);
   const [activeStudentId, setActiveStudentId] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [selectedCdpUrl, setSelectedCdpUrl] = useState<string>('');
 
   const notify = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now();
@@ -314,26 +313,13 @@ function FlowApplication() {
     setSection('workspace');
   };
 
-  const handleLaunchSandbox = async () => {
-    if (!user) return;
-    try {
-      const created = await startBrowserSessionServer({ initialUrl: '/sandbox-portal' });
-      setActiveSessionId(created.sessionId);
-      await upsertBrowserSessionRecord(
-        user.uid,
-        created.sessionId,
-        { currentUrl: created.url, pageTitle: created.title, status: 'active' },
-        true
-      );
-      setSection('workspace');
-      notify('Opened Meridian Federal University Sandbox Portal in Live Browser.', 'success');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to launch sandbox portal.', 'error');
-    }
-  };
+  const cdpIntegrations = useMemo(
+    () => integrations.filter((i) => i.type === 'remote_cdp' && i.enabled),
+    [integrations]
+  );
 
-  const activeCdpUrl = useMemo(
-    () => integrations.find((i) => i.type === 'remote_cdp' && i.enabled)?.endpointUrl,
+  const portalBookmarks = useMemo(
+    () => integrations.filter((i) => i.type === 'university_portal' && i.enabled),
     [integrations]
   );
 
@@ -591,7 +577,10 @@ function FlowApplication() {
               extractedInfos={extractedInfos}
               generatedFiles={generatedFiles}
               credentials={credentials}
-              cdpUrl={activeCdpUrl}
+              cdpIntegrations={cdpIntegrations}
+              portalBookmarks={portalBookmarks}
+              selectedCdpUrl={selectedCdpUrl}
+              onSelectCdpUrl={setSelectedCdpUrl}
               activeSessionId={activeSessionId}
               onSelectConversation={handleSelectConversation}
               onNewTask={handleNewTask}
@@ -703,7 +692,6 @@ function FlowApplication() {
               uid={user.uid}
               integrations={integrations}
               onRefresh={() => refreshAllData(user.uid)}
-              onLaunchSandbox={() => void handleLaunchSandbox()}
               onNotify={notify}
             />
           )}

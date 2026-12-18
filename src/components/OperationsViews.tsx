@@ -16,6 +16,7 @@ interface LiveServerSession {
   currentUrl: string;
   pageTitle: string;
   status: string;
+  runtimeMode?: 'cloud_chromium' | 'remote_cdp';
   downloadCount: number;
   lastActivityAt: string;
 }
@@ -36,6 +37,7 @@ export function BrowserSessionsView({
   onNotify,
 }: BrowserSessionsViewProps) {
   const [liveSessions, setLiveSessions] = useState<LiveServerSession[]>([]);
+  const [launchUrl, setLaunchUrl] = useState('');
   const [loading, setLoading] = useState(false);
 
   const loadLive = async () => {
@@ -54,22 +56,29 @@ export function BrowserSessionsView({
     void loadLive();
   }, []);
 
-  const handleLaunchNew = async () => {
+  const handleLaunchNew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetUrl = launchUrl.trim();
+    if (!targetUrl) {
+      onNotify('Enter a public https:// portal URL to open a live browser session.', 'error');
+      return;
+    }
     setLoading(true);
     try {
-      const created = await startBrowserSessionServer({ initialUrl: '/sandbox-portal' });
+      const created = await startBrowserSessionServer({ initialUrl: targetUrl });
       await upsertBrowserSessionRecord(
         uid,
         created.sessionId,
         { currentUrl: created.url, pageTitle: created.title, status: 'active' },
         true
       );
+      setLaunchUrl('');
       await loadLive();
       await onRefresh();
       onAttachSession(created.sessionId);
-      onNotify('Started new Playwright browser session.', 'success');
+      onNotify('Started live Chromium browser session.', 'success');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to launch session.', 'error');
+      onNotify(err instanceof Error ? err.message : 'Unable to launch live session.', 'error');
     } finally {
       setLoading(false);
     }
@@ -93,10 +102,25 @@ export function BrowserSessionsView({
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Browser Sessions</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Isolated Chromium contexts running on the FLOW automation backend, plus session history.
+            Live Playwright Chromium and Chrome CDP sessions running in real time, plus session audit history.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <form onSubmit={handleLaunchNew} className="flex flex-wrap items-center gap-2">
+          <input
+            type="url"
+            value={launchUrl}
+            onChange={(e) => setLaunchUrl(e.target.value)}
+            placeholder="https://admissions.university.edu"
+            className="w-64 px-3 py-2 text-xs font-mono bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
+          >
+            <Play className="w-3.5 h-3.5" />
+            Launch Live Session
+          </button>
           <button
             type="button"
             onClick={() => void loadLive()}
@@ -105,16 +129,7 @@ export function BrowserSessionsView({
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void handleLaunchNew()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
-          >
-            <Play className="w-3.5 h-3.5" />
-            Launch Sandbox Session
-          </button>
-        </div>
+        </form>
       </div>
 
       {/* Live Backend Sessions */}
@@ -124,7 +139,7 @@ export function BrowserSessionsView({
         </div>
         {liveSessions.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">
-            No running browser contexts right now. Launch one above or send a URL task in the AI Workspace.
+            No running browser contexts right now. Enter a public https:// portal URL above or run a live task in the AI Workspace.
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -134,6 +149,10 @@ export function BrowserSessionsView({
                   <div className="flex items-center gap-2">
                     <MonitorPlay className="w-4 h-4 text-blue-600 shrink-0" />
                     <span className="font-semibold text-slate-900 dark:text-white">{s.pageTitle || 'Active Page'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-blue-700 dark:text-blue-400 font-medium">
+                      {s.runtimeMode === 'remote_cdp' ? 'Chrome CDP' : 'Cloud Chromium'}
+                    </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono text-slate-500">{s.sessionId}</span>
                   </div>

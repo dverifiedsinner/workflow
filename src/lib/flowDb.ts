@@ -810,12 +810,137 @@ export async function encryptCredentialServer(password: string) {
   });
 }
 
+export interface AgentStreamProgress {
+  type: 'plan' | 'session' | 'tool_start' | 'tool_done' | 'approval' | 'status';
+  workflowTitle?: string;
+  targetUrl?: string;
+  planSteps?: string[];
+  sessionId?: string;
+  runtimeMode?: 'cloud_chromium' | 'remote_cdp';
+  toolName?: string;
+  summary?: string;
+  url?: string;
+  status?: 'running' | 'succeeded' | 'paused' | 'failed';
+  stage?: string;
+  timestamp: string;
+}
+
+async function streamAgentEndpoint(
+  endpoint: string,
+  payload: Record<string, unknown>,
+  onProgress?: (ev: AgentStreamProgress) => void
+): Promise<AgentApiResponse> {
+  const token = await getAuthToken();
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!resp.ok) {
+    const text = await resp.text();
+    let msg = `Request failed (${resp.status})`;
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed.error) msg = parsed.error;
+    } catch {
+      if (text) msg = text;
+    }
+    throw new Error(msg);
+  }
+
+  if (!resp.body) {
+    throw new Error('Streaming response unavailable.');
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResult: AgentApiResponse | null = null;
+  let streamError: string | null = null;
+
+  const processBlock = (block: string) => {
+    const lines = block.split('\n');
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join('\n');
+    try {
+      const parsed = JSON.parse(rawData);
+      if (eventName === 'progress' && onProgress) {
+        onProgress(parsed as AgentStreamProgress);
+      } else if (eventName === 'complete') {
+        finalResult = parsed as AgentApiResponse;
+      } else if (eventName === 'error') {
+        streamError = (parsed as { error?: string })?.error || 'Live agent stream failed.';
+      }
+    } catch {
+      // ignore non-JSON keepalive frames
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = buffer.indexOf('\n\n')) !== -1) {
+      const block = buffer.slice(0, idx).trim();
+      buffer = buffer.slice(idx + 2);
+      if (block) processBlock(block);
+    }
+  }
+  if (buffer.trim()) {
+    processBlock(buffer.trim());
+  }
+
+  if (streamError) {
+    throw new Error(streamError);
+  }
+  if (!finalResult) {
+    throw new Error('Live stream ended before completing the workflow turn.');
+  }
+  return finalResult;
+}
+
 export async function runAgentServer(payload: Record<string, unknown>) {
   return apiFetch<AgentApiResponse>('/api/agent/run', { method: 'POST', body: JSON.stringify(payload) });
 }
 
+export async function runAgentStreamServer(
+  payload: Record<string, unknown>,
+  onProgress?: (ev: AgentStreamProgress) => void
+) {
+  return streamAgentEndpoint('/api/agent/run-stream', payload, onProgress);
+}
+
 export async function resumeAgentServer(payload: Record<string, unknown>) {
   return apiFetch<AgentApiResponse>('/api/agent/resume', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function resumeAgentStreamServer(
+  payload: Record<string, unknown>,
+  onProgress?: (ev: AgentStreamProgress) => void
+) {
+  return streamAgentEndpoint('/api/agent/resume-stream', payload, onProgress);
+}
+
+export async function testCdpConnectionServer(cdpUrl: string) {
+  return apiFetch<{ ok: true; version: string }>('/api/integrations/test-cdp', {
+    method: 'POST',
+    body: JSON.stringify({ cdpUrl }),
+  });
 }
 
 export async function startBrowserSessionServer(payload: {
@@ -825,7 +950,13 @@ export async function startBrowserSessionServer(payload: {
   allowedDomains?: string[];
   cdpUrl?: string;
 }) {
-  return apiFetch<{ sessionId: string; status: string; url: string; title: string }>('/api/browser/sessions', {
+  return apiFetch<{
+    sessionId: string;
+    status: string;
+    runtimeMode?: 'cloud_chromium' | 'remote_cdp';
+    url: string;
+    title: string;
+  }>('/api/browser/sessions', {
     method: 'POST',
     body: JSON.stringify(payload),
   });

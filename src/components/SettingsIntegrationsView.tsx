@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { KeyRound, Link2, Lock, Moon, Plus, ShieldCheck, Sun, Trash2 } from 'lucide-react';
+import { CheckCircle2, KeyRound, Link2, Loader2, Lock, Moon, Plus, Sun, Trash2 } from 'lucide-react';
 import {
   encryptCredentialServer,
   removeIntegration,
   removeSecureCredential,
   saveIntegration,
   saveSecureCredential,
+  testCdpConnectionServer,
   updateUserProfile,
 } from '../lib/flowDb';
 import type { IntegrationRecord, SecureCredentialRecord, StudentRecord, UserProfile } from '../types/flow';
@@ -165,13 +166,13 @@ export function SettingsView({
 
           <label className="sm:col-span-2 space-y-1.5">
             <span className="font-medium text-slate-700 dark:text-slate-300">
-              Authorized External Domains Allowlist (optional, comma-separated — leave blank to permit any public HTTPS portal + local Sandbox)
+              Authorized External Domains Allowlist (optional, comma-separated — leave blank to allow any public HTTPS website)
             </span>
             <input
               type="text"
               value={domainsText}
               onChange={(e) => setDomainsText(e.target.value)}
-              placeholder="e.g. portal.unilag.edu.ng, eportal.oauife.edu.ng"
+              placeholder="e.g. efacility.jamb.gov.ng, portal.unilag.edu.ng, eportal.oauife.edu.ng"
               className="w-full px-3 py-2 font-mono bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
             />
           </label>
@@ -203,14 +204,14 @@ export function SettingsView({
         <form onSubmit={handleAddCredential} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           <input
             type="text"
-            placeholder="Label (e.g. MFU Student Portal)"
+            placeholder="Label (e.g. University Admissions Portal)"
             value={credLabel}
             onChange={(e) => setCredLabel(e.target.value)}
             className="px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg"
           />
           <input
             type="text"
-            placeholder="Portal domain (e.g. sandbox-portal)"
+            placeholder="Portal domain (e.g. portal.unilag.edu.ng)"
             value={credDomain}
             onChange={(e) => setCredDomain(e.target.value)}
             className="px-3 py-2 font-mono bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg"
@@ -287,22 +288,32 @@ interface IntegrationsViewProps {
   uid: string;
   integrations: IntegrationRecord[];
   onRefresh: () => Promise<void>;
-  onLaunchSandbox: () => void;
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
-export function IntegrationsView({
-  uid,
-  integrations,
-  onRefresh,
-  onLaunchSandbox,
-  onNotify,
-}: IntegrationsViewProps) {
+export function IntegrationsView({ uid, integrations, onRefresh, onNotify }: IntegrationsViewProps) {
   const [name, setName] = useState('');
   const [type, setType] = useState<IntegrationRecord['type']>('remote_cdp');
   const [endpointUrl, setEndpointUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
+
+  const handleTestCdp = async (url: string, key: string) => {
+    if (!url.trim()) {
+      onNotify('Enter a Chrome CDP endpoint URL to test.', 'error');
+      return;
+    }
+    setTestingId(key);
+    try {
+      const res = await testCdpConnectionServer(url.trim());
+      onNotify(`Connected to Chrome CDP successfully (${res.version}).`, 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'CDP connection test failed.', 'error');
+    } finally {
+      setTestingId(null);
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -323,7 +334,7 @@ export function IntegrationsView({
       setEndpointUrl('');
       setNotes('');
       await onRefresh();
-      onNotify('Integration added.', 'success');
+      onNotify('Integration saved and available in Live Browser.', 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to save integration.', 'error');
     } finally {
@@ -334,40 +345,32 @@ export function IntegrationsView({
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-8">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Integrations</h1>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Browser Engines &amp; Integrations</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Built-in Playwright engine, Authorized University Sandbox Portal, and optional external remote Chromium CDP connectors.
+          Run live university portals on the built-in Cloud Chromium engine or connect an external/tunneled Chrome CDP browser.
         </p>
       </div>
 
-      {/* Built-in Ready Services */}
+      {/* Live Browser Runtimes */}
       <div className="grid md:grid-cols-2 gap-4">
         <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-slate-900 dark:text-white">Local Playwright Chromium Engine</span>
-            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Active</span>
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">Built-in Cloud Chromium Engine</span>
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Active · Default</span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Runs isolated Chromium contexts per active workflow with DOM inspection, form filling, sharp image preparation, and real download capture.
+            Ready right now with zero setup. Opens any public HTTPS university portal in an isolated Playwright browser context with real-time WebSocket streaming, OCR document extraction, passport resizing, and real PDF download capture.
           </p>
         </div>
 
-        <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+        <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-slate-900 dark:text-white">Meridian Federal University Sandbox</span>
-            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Ready</span>
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">Optional Chrome CDP Connector</span>
+            <span className="text-xs font-medium text-blue-700 dark:text-blue-400">On Demand</span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Built-in live admissions portal (<span className="font-mono">/sandbox-portal</span>) with 300x300px / 50 KB passport validator, preview screen, student login, and downloadable PDF fee invoices.
+            Use a remote browser service (such as Browserless or Browserbase) or expose your office Chrome via a secure HTTPS/WSS tunnel when a university portal requires an institutional IP, VPN, or existing browser cookies.
           </p>
-          <button
-            type="button"
-            onClick={onLaunchSandbox}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Open Sandbox in Live Workspace
-          </button>
         </div>
       </div>
 
@@ -375,13 +378,13 @@ export function IntegrationsView({
       <div className="bg-white dark:bg-[#0F1B33] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
         <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
           <Link2 className="w-4 h-4 text-blue-600" />
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Custom Remote Browser &amp; Portal Connectors</h2>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Chrome CDP &amp; Live University Portal Connectors</h2>
         </div>
 
         <form onSubmit={handleAdd} className="grid sm:grid-cols-2 gap-3 text-xs">
           <input
             type="text"
-            placeholder="Connector Name (e.g. Browserless Production)"
+            placeholder="Connector Name (e.g. Office Chrome CDP or UNILAG Admissions)"
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg"
@@ -391,38 +394,53 @@ export function IntegrationsView({
             onChange={(e) => setType(e.target.value as IntegrationRecord['type'])}
             className="px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg"
           >
-            <option value="remote_cdp">Remote Playwright CDP Endpoint (wss://)</option>
-            <option value="university_portal">University Portal Bookmark</option>
+            <option value="remote_cdp">Remote / Tunneled Chrome CDP (wss:// or https://)</option>
+            <option value="university_portal">University Portal Bookmark (https://)</option>
             <option value="webhook">Notification Webhook</option>
             <option value="storage">External Storage Endpoint</option>
           </select>
           <input
             type="text"
-            placeholder="Endpoint URL (e.g. wss://chrome.example.com or https://portal.edu)"
+            placeholder="Endpoint URL (e.g. wss://chrome.browserless.io?token=... or https://portal.university.edu)"
             value={endpointUrl}
             onChange={(e) => setEndpointUrl(e.target.value)}
             className="sm:col-span-2 px-3 py-2 font-mono bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg"
           />
           <input
             type="text"
-            placeholder="Optional notes"
+            placeholder="Optional notes (e.g. Institutional VPN browser)"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="px-3 py-2 bg-slate-50 dark:bg-[#0B1529] border border-slate-200 dark:border-slate-700 rounded-lg"
           />
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg disabled:opacity-50"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {saving ? 'Adding...' : 'Add Integration'}
-          </button>
+          <div className="flex items-center gap-2">
+            {type === 'remote_cdp' && (
+              <button
+                type="button"
+                disabled={testingId === 'draft' || !endpointUrl.trim()}
+                onClick={() => void handleTestCdp(endpointUrl, 'draft')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg whitespace-nowrap disabled:opacity-50"
+              >
+                {testingId === 'draft' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                Test CDP
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {saving ? 'Adding...' : 'Add Integration'}
+            </button>
+          </div>
         </form>
 
         <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800 pt-2">
           {integrations.length === 0 ? (
-            <p className="text-xs text-slate-400 py-3">No custom connectors configured.</p>
+            <p className="text-xs text-slate-400 py-3">
+              No custom connectors added yet. Cloud Chromium is active by default for all public HTTPS websites.
+            </p>
           ) : (
             integrations.map((intg) => (
               <div key={intg.id} className="py-3 flex items-center justify-between gap-3 text-xs">
@@ -432,17 +450,30 @@ export function IntegrationsView({
                     {intg.type} · {intg.endpointUrl}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await removeIntegration(intg.id);
-                    await onRefresh();
-                    onNotify('Integration removed.', 'info');
-                  }}
-                  className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg shrink-0"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {intg.type === 'remote_cdp' && (
+                    <button
+                      type="button"
+                      disabled={testingId === intg.id}
+                      onClick={() => void handleTestCdp(intg.endpointUrl, intg.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 whitespace-nowrap disabled:opacity-50"
+                    >
+                      {testingId === intg.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                      Test
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await removeIntegration(intg.id);
+                      await onRefresh();
+                      onNotify('Integration removed.', 'info');
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))
           )}
